@@ -30,8 +30,8 @@ type DecodedEvent struct {
 	SchemaVersion int
 
 	// Chain provenance fields.
-	TxHash         string    // 0x-prefixed, lowercase
-	LogIndex       int       // position within the transaction
+	TxHash         string // 0x-prefixed, lowercase
+	LogIndex       int    // position within the transaction
 	BlockNumber    int64
 	BlockHash      string    // 0x-prefixed, lowercase; may be empty
 	BlockTimestamp time.Time // zero if unknown
@@ -45,14 +45,14 @@ type DecodedEvent struct {
 
 // EntityMutation describes a single write to blockchain.contract_entities.
 type EntityMutation struct {
-	Op           Op
-	ContractID   string
-	FlavourID    string
-	EntityType   string
-	EntityKey    string
-	State        json.RawMessage
+	Op            Op
+	ContractID    string
+	FlavourID     string
+	EntityType    string
+	EntityKey     string
+	State         json.RawMessage
 	SchemaVersion int
-	// LastEventID is the BIGSERIAL id of the contract_events row that caused this mutation.
+	// LastEventID is the id of the contract_events row that caused this mutation.
 	LastEventID int64
 	LastBlock   int64
 }
@@ -103,5 +103,3 @@ type EntityType struct {
 	// SchemaVersion matches flavour_entity_types.schema_version.
 	SchemaVersion int
 }
-
-

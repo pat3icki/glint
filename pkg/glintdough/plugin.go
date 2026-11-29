@@ -4,22 +4,91 @@ package glintdough
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 
+	bindings "github.com/pat3icki/glint/contract/out/bindings-go/glintdough"
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
-//go:embed config_schema.json
-var rawConfigSchema []byte
+// pluginFiles is the only package-level value. go:embed requires a package
+// scope destination; everything read from it is copied into each plugin
+// instance by New, so no mutable state is shared between instances.
+//
+//go:embed config_schema.json schemas
+var pluginFiles embed.FS
 
-// GlintDoughPlugin is the Plugin implementation for the GlintDough contract family.
-type GlintDoughPlugin struct{}
+// GlintDoughPlugin is the Plugin implementation for the GlintDough contract
+// family. All ABI data, schema metadata and lookup maps are instance state;
+// mu guards them so a plugin can be shared by concurrent indexer and API
+// goroutines.
+type GlintDoughPlugin struct {
+	mu sync.RWMutex
 
-// New returns a ready-to-use GlintDoughPlugin.
-func New() *GlintDoughPlugin { return &GlintDoughPlugin{} }
+	abi          abi.ABI
+	address      common.Address
+	topic0Map    map[string]string
+	configSchema json.RawMessage
+	schemas      map[string]json.RawMessage
+}
+
+// New returns a ready-to-use GlintDoughPlugin. Registration is deliberately
+// left to the application (see the server package); importing this package
+// has no side effects.
+func New() *GlintDoughPlugin {
+	p := &GlintDoughPlugin{
+		topic0Map: make(map[string]string),
+		schemas:   make(map[string]json.RawMessage),
+	}
+
+	parsed, err := bindings.GlintdoughMetaData.GetAbi()
+	if err != nil {
+		// The ABI is baked into the binary; a failure here is a build error.
+		panic(fmt.Sprintf("glintdough: parse ABI: %v", err))
+	}
+	p.abi = *parsed
+	for name, event := range p.abi.Events {
+		p.topic0Map[event.ID.Hex()] = name
+	}
+
+	p.configSchema = mustReadPluginFile("config_schema.json")
+	entries, err := pluginFiles.ReadDir("schemas")
+	if err != nil {
+		panic(fmt.Sprintf("glintdough: read embedded schemas: %v", err))
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		name := strings.TrimSuffix(entry.Name(), ".json")
+		p.schemas[name] = mustReadPluginFile("schemas/" + entry.Name())
+	}
+	return p
+}
+
+// SetAddress sets the deployed contract address for this flavour. It is
+// normally called by the server before registration; the write lock also
+// makes it safe to change while the plugin is in use.
+func (p *GlintDoughPlugin) SetAddress(address common.Address) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.address = address
+}
+
+func mustReadPluginFile(name string) json.RawMessage {
+	data, err := pluginFiles.ReadFile(name)
+	if err != nil {
+		panic(fmt.Sprintf("glintdough: read embedded %s: %v", name, err))
+	}
+	return json.RawMessage(data)
+}
 
 // FlavourKey implements blockchain.Plugin.
 func (p *GlintDoughPlugin) FlavourKey() string { return "glintdough" }
@@ -38,27 +107,63 @@ func (p *GlintDoughPlugin) SchemaVersion() int { return 1 }
 
 // ConfigSchema implements blockchain.Plugin.
 func (p *GlintDoughPlugin) ConfigSchema() json.RawMessage {
-	return json.RawMessage(rawConfigSchema)
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneRaw(p.configSchema)
 }
 
-// ABI implements blockchain.Plugin.
-// Returns the full ABI JSON from the generated abigen metadata.
-func (p *GlintDoughPlugin) ABI() json.RawMessage {
-	return json.RawMessage(abiJSON())
+// Address implements blockchain.Plugin.
+func (p *GlintDoughPlugin) Address() common.Address {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.address
+}
+
+// ABI implements blockchain.Plugin. The ABI is immutable after New, so the
+// parsed value can be returned directly without copying.
+func (p *GlintDoughPlugin) ABI() abi.ABI {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.abi
 }
 
 // EventTypes implements blockchain.Plugin.
-func (p *GlintDoughPlugin) EventTypes() []blockchain.EventType { return eventTypes() }
+func (p *GlintDoughPlugin) EventTypes() []blockchain.EventType {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.eventTypesLocked()
+}
 
 // EntityTypes implements blockchain.Plugin.
-func (p *GlintDoughPlugin) EntityTypes() []blockchain.EntityType { return entityTypes() }
+func (p *GlintDoughPlugin) EntityTypes() []blockchain.EntityType {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.entityTypesLocked()
+}
 
 // DecodeEvent implements blockchain.Plugin.
 func (p *GlintDoughPlugin) DecodeEvent(ctx context.Context, log ethtypes.Log) (*blockchain.DecodedEvent, error) {
-	return decodeEvent(ctx, log)
+	return p.decodeEvent(ctx, log)
 }
 
-// Project implements blockchain.Plugin.
+// Project implements blockchain.Plugin. Projection is stateless, so it does
+// not need the plugin's lock.
 func (p *GlintDoughPlugin) Project(ctx context.Context, event *blockchain.DecodedEvent) ([]blockchain.EntityMutation, error) {
 	return project(ctx, event)
+}
+
+// method returns a copy of an ABI method under the plugin's read lock.
+func (p *GlintDoughPlugin) method(name string) (abi.Method, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	m, ok := p.abi.Methods[name]
+	return m, ok
+}
+
+func (p *GlintDoughPlugin) schemaLocked(name string) json.RawMessage {
+	return cloneRaw(p.schemas[name])
+}
+
+func cloneRaw(b json.RawMessage) json.RawMessage {
+	return append(json.RawMessage(nil), b...)
 }

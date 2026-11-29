@@ -1,170 +1,161 @@
 // SPDX-License-Identifier: MIT
 
-// Package store wraps pgx/v5 and provides the only authorised path for
-// reading and writing the blockchain schema tables.
+// Package store wraps database/sql with the SQLite driver and exposes the
+// only authorised path for reading and writing the blockchain tables.
 //
-// All SQL lives exclusively in this package; no other package may construct
-// or execute raw SQL.
+// All SQL lives in github.com/pat3icki/glint/internal/db/queries; no other
+// package constructs or executes SQL.
 package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 
+	"github.com/pat3icki/glint/internal/db/queries"
+	dbschema "github.com/pat3icki/glint/internal/db/schema"
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
-const uniqueViolation = "23505"
-
-// Store wraps a pgx connection pool and exposes typed methods for the
-// blockchain schema.  A Store obtained via WithTx wraps a single transaction.
+// Store wraps a SQLite connection and exposes typed methods for the
+// blockchain schema. A Store obtained via WithTx wraps a single transaction.
 type Store struct {
-	pool *pgxpool.Pool // nil when running in a transaction
-	tx   pgx.Tx       // non-nil when running in a transaction
+	db *sql.DB // nil when running inside a transaction
+	tx *sql.Tx // non-nil when running inside a transaction
 }
 
-// querier is the common interface satisfied by both *pgxpool.Pool and pgx.Tx.
-type querier interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func (s *Store) q() querier {
+func (s *Store) q() *queries.Queries {
+	var dbtx queries.DBTX = s.db
 	if s.tx != nil {
-		return s.tx
+		dbtx = s.tx
 	}
-	return s.pool
+	return queries.New(dbtx)
 }
 
-// New creates a new Store backed by a connection pool.
+// New opens (or creates) the SQLite database at dsn and applies the
+// idempotent schema. Any SQLite filename or URI accepted by modernc.org/sqlite
+// works, for example "glint.db", "file:glint.db" or "file:glint.db?mode=memory".
+//
+// A single connection is used deliberately: SQLite serialises writers, keeping
+// one connection also makes PRAGMA settings and transaction state predictable.
 func New(ctx context.Context, dsn string) (*Store, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return nil, fmt.Errorf("store: parse DSN: %w", err)
+	if dsn == "" {
+		dsn = "file:glint.db"
 	}
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("store: connect: %w", err)
+		return nil, fmt.Errorf("store: open sqlite: %w", err)
 	}
-	if err = pool.Ping(ctx); err != nil {
+	db.SetMaxOpenConns(1)
+
+	if _, err = db.ExecContext(ctx, dbschema.SQL); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: apply schema: %w", err)
+	}
+	if err = db.PingContext(ctx); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("store: ping: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{db: db}, nil
 }
 
-// Close releases the connection pool.
-func (s *Store) Close() {
-	if s.pool != nil {
-		s.pool.Close()
+// Close releases the database connection.
+func (s *Store) Close() error {
+	if s.db == nil {
+		return nil
 	}
+	return s.db.Close()
 }
 
-// SetActor sets the per-transaction actor used by the audit trigger.
-// Must be called inside a WithTx callback.
+// SetActor sets the actor recorded by the audit triggers. Call it inside a
+// WithTx callback so that the change is rolled back with the transaction.
 func (s *Store) SetActor(ctx context.Context, actor string) error {
-	_, err := s.q().Exec(ctx, `SET LOCAL app.current_user = $1`, actor)
-	if err != nil {
+	if err := s.q().SetActor(ctx, actor); err != nil {
 		return fmt.Errorf("store: SetActor: %w", err)
 	}
 	return nil
 }
 
-// WithTx runs fn inside a serialisable transaction.
-// If fn returns an error the transaction is rolled back; otherwise it is committed.
+// WithTx runs fn inside a transaction. If fn returns an error the transaction
+// is rolled back; otherwise it is committed. Calls made while already inside
+// a transaction simply reuse it (SQLite has no real nested transactions).
 func (s *Store) WithTx(ctx context.Context, fn func(tx *Store) error) error {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return fmt.Errorf("store: acquire conn: %w", err)
+	if s.tx != nil {
+		return fn(s)
 	}
-	defer conn.Release()
-
-	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin tx: %w", err)
 	}
 	txStore := &Store{tx: tx}
 	if err = fn(txStore); err != nil {
-		_ = tx.Rollback(ctx)
+		_ = tx.Rollback()
 		return err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
 	}
 	return nil
 }
 
 // SeedFlavour idempotently upserts all metadata for a plugin into the database.
-// Safe to call at every startup; uses ON CONFLICT DO UPDATE so schema changes propagate.
+// Safe to call at every startup; ON CONFLICT DO UPDATE lets schema changes propagate.
 func (s *Store) SeedFlavour(ctx context.Context, p blockchain.Plugin) error {
 	return s.WithTx(ctx, func(tx *Store) error {
-		abiJSON, _ := json.Marshal(p.ABI())
-		cfgJSON, _ := json.Marshal(p.ConfigSchema())
+		q := tx.q()
+		flavourID := uuid.NewString()
 
-		const upsertFlavour = `
-INSERT INTO blockchain.glint_flavours
-    (flavour_key, display_name, description, abi, config_schema, schema_version)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (flavour_key) DO UPDATE SET
-    display_name   = EXCLUDED.display_name,
-    description    = EXCLUDED.description,
-    abi            = EXCLUDED.abi,
-    config_schema  = EXCLUDED.config_schema,
-    schema_version = EXCLUDED.schema_version
-RETURNING id`
-		var flavourID string
-		err := tx.q().QueryRow(ctx, upsertFlavour,
-			p.FlavourKey(),
-			p.DisplayName(),
-			p.Description(),
-			abiJSON,
-			cfgJSON,
-			p.SchemaVersion(),
-		).Scan(&flavourID)
+		abiJSON, err := json.Marshal(p.ABI())
+		if err != nil {
+			return fmt.Errorf("store: SeedFlavour marshal abi: %w", err)
+		}
+		cfgJSON, err := json.Marshal(p.ConfigSchema())
+		if err != nil {
+			return fmt.Errorf("store: SeedFlavour marshal config schema: %w", err)
+		}
+
+		flavourID, err = q.UpsertFlavour(ctx, queries.UpsertFlavourParams{
+			ID:            flavourID,
+			FlavourKey:    p.FlavourKey(),
+			DisplayName:   p.DisplayName(),
+			Description:   nullString(p.Description()),
+			Abi:           string(abiJSON),
+			ConfigSchema:  string(cfgJSON),
+			SchemaVersion: int64(p.SchemaVersion()),
+		})
 		if err != nil {
 			return fmt.Errorf("store: SeedFlavour upsert flavour: %w", err)
 		}
 
 		for _, et := range p.EventTypes() {
-			dataSchemaJSON := json.RawMessage(et.DataSchema)
-			abiFrag := json.RawMessage(et.ABIFragment)
-			const upsertEvt = `
-INSERT INTO blockchain.flavour_event_types
-    (flavour_id, event_type, category, topic0, abi_fragment, data_schema, schema_version)
-VALUES ($1,$2,$3,$4,$5,$6,$7)
-ON CONFLICT (flavour_id, event_type) DO UPDATE SET
-    category       = EXCLUDED.category,
-    topic0         = EXCLUDED.topic0,
-    abi_fragment   = EXCLUDED.abi_fragment,
-    data_schema    = EXCLUDED.data_schema,
-    schema_version = EXCLUDED.schema_version`
-			if _, err = tx.q().Exec(ctx, upsertEvt,
-				flavourID, et.Name, et.Category, et.Topic0, []byte(abiFrag), []byte(dataSchemaJSON), et.SchemaVersion,
-			); err != nil {
+			if err = q.UpsertEventType(ctx, queries.UpsertEventTypeParams{
+				FlavourID:     flavourID,
+				EventType:     et.Name,
+				Category:      et.Category,
+				Topic0:        nullString(et.Topic0),
+				AbiFragment:   nullString(string(et.ABIFragment)),
+				DataSchema:    string(et.DataSchema),
+				SchemaVersion: int64(et.SchemaVersion),
+			}); err != nil {
 				return fmt.Errorf("store: SeedFlavour upsert event_type %s: %w", et.Name, err)
 			}
 		}
 
 		for _, ent := range p.EntityTypes() {
-			stateSchemaJSON := json.RawMessage(ent.StateSchema)
-			const upsertEnt = `
-INSERT INTO blockchain.flavour_entity_types
-    (flavour_id, entity_type, description, state_schema, schema_version)
-VALUES ($1,$2,$3,$4,$5)
-ON CONFLICT (flavour_id, entity_type) DO UPDATE SET
-    description    = EXCLUDED.description,
-    state_schema   = EXCLUDED.state_schema,
-    schema_version = EXCLUDED.schema_version`
-			if _, err = tx.q().Exec(ctx, upsertEnt,
-				flavourID, ent.Name, ent.Description, []byte(stateSchemaJSON), ent.SchemaVersion,
-			); err != nil {
+			if err = q.UpsertEntityType(ctx, queries.UpsertEntityTypeParams{
+				FlavourID:     flavourID,
+				EntityType:    ent.Name,
+				Description:   nullString(ent.Description),
+				StateSchema:   string(ent.StateSchema),
+				SchemaVersion: int64(ent.SchemaVersion),
+			}); err != nil {
 				return fmt.Errorf("store: SeedFlavour upsert entity_type %s: %w", ent.Name, err)
 			}
 		}
@@ -174,48 +165,42 @@ ON CONFLICT (flavour_id, entity_type) DO UPDATE SET
 	})
 }
 
-// InsertEvent inserts a decoded event row idempotently.
-// Returns the BIGSERIAL id of the new (or existing) row.
-// Returns ErrEventAlreadyIngested if the row already exists.
+// InsertEvent inserts a decoded event row idempotently and returns its id.
+// Returns ErrEventAlreadyIngested when the row already exists.
 func (s *Store) InsertEvent(ctx context.Context, e *blockchain.DecodedEvent) (int64, error) {
-	topicsJSON, err := json.Marshal(e.Topics)
+	topics := e.Topics
+	if topics == nil {
+		topics = []string{}
+	}
+	topicsJSON, err := json.Marshal(topics)
 	if err != nil {
 		return 0, fmt.Errorf("store: marshal topics: %w", err)
 	}
-
-	const q = `
-INSERT INTO blockchain.contract_events
-    (contract_id, flavour_id, event_type, schema_version,
-     tx_hash, log_index, block_number, block_hash, block_timestamp, emitter, topics, data)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-ON CONFLICT (contract_id, tx_hash, log_index) DO NOTHING
-RETURNING id`
-
-	var blockHash *string
-	if e.BlockHash != "" {
-		blockHash = &e.BlockHash
+	data := e.Data
+	if len(data) == 0 {
+		data = json.RawMessage(`{}`)
 	}
-	var blockTime *interface{}
+	blockTimestamp := ""
 	if !e.BlockTimestamp.IsZero() {
-		v := interface{}(e.BlockTimestamp)
-		blockTime = &v
+		blockTimestamp = e.BlockTimestamp.UTC().Format(time.RFC3339Nano)
 	}
 
-	var id int64
-	err = s.q().QueryRow(ctx, q,
-		e.ContractID, e.FlavourID, e.EventType, e.SchemaVersion,
-		e.TxHash, e.LogIndex, e.BlockNumber, blockHash,
-		func() any {
-			if e.BlockTimestamp.IsZero() {
-				return nil
-			}
-			return e.BlockTimestamp
-		}(),
-		e.Emitter, topicsJSON, []byte(e.Data),
-	).Scan(&id)
-	_ = blockTime
+	id, err := s.q().InsertEvent(ctx, queries.InsertEventParams{
+		ContractID:     e.ContractID,
+		FlavourID:      e.FlavourID,
+		EventType:      e.EventType,
+		SchemaVersion:  int64(e.SchemaVersion),
+		TxHash:         e.TxHash,
+		LogIndex:       int64(e.LogIndex),
+		BlockNumber:    e.BlockNumber,
+		BlockHash:      e.BlockHash,
+		BlockTimestamp: blockTimestamp,
+		Emitter:        e.Emitter,
+		Topics:         string(topicsJSON),
+		Data:           string(data),
+	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			// ON CONFLICT DO NOTHING fired — already exists.
 			return 0, blockchain.ErrEventAlreadyIngested
 		}
@@ -224,30 +209,33 @@ RETURNING id`
 	return id, nil
 }
 
-// UpsertEntity applies a single EntityMutation to blockchain.contract_entities.
+// UpsertEntity applies a single EntityMutation to blockchain_contract_entities.
 func (s *Store) UpsertEntity(ctx context.Context, m *blockchain.EntityMutation) error {
+	q := s.q()
 	switch m.Op {
 	case blockchain.OpUpsert:
-		const q = `
-INSERT INTO blockchain.contract_entities
-    (contract_id, flavour_id, entity_type, entity_key, state, schema_version, last_event_id, last_block)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-ON CONFLICT (contract_id, entity_type, entity_key) DO UPDATE SET
-    state          = EXCLUDED.state,
-    schema_version = EXCLUDED.schema_version,
-    last_event_id  = EXCLUDED.last_event_id,
-    last_block     = EXCLUDED.last_block`
-		if _, err := s.q().Exec(ctx, q,
-			m.ContractID, m.FlavourID, m.EntityType, m.EntityKey,
-			[]byte(m.State), m.SchemaVersion, m.LastEventID, m.LastBlock,
-		); err != nil {
+		lastEventID := sql.NullInt64{}
+		if m.LastEventID > 0 {
+			lastEventID = sql.NullInt64{Int64: m.LastEventID, Valid: true}
+		}
+		if err := q.UpsertEntity(ctx, queries.UpsertEntityParams{
+			ContractID:    m.ContractID,
+			FlavourID:     m.FlavourID,
+			EntityType:    m.EntityType,
+			EntityKey:     m.EntityKey,
+			State:         string(m.State),
+			SchemaVersion: int64(m.SchemaVersion),
+			LastEventID:   lastEventID,
+			LastBlock:     sql.NullInt64{Int64: m.LastBlock, Valid: true},
+		}); err != nil {
 			return fmt.Errorf("store: UpsertEntity %s/%s: %w", m.EntityType, m.EntityKey, err)
 		}
 	case blockchain.OpDelete:
-		const q = `
-DELETE FROM blockchain.contract_entities
-WHERE contract_id=$1 AND entity_type=$2 AND entity_key=$3`
-		if _, err := s.q().Exec(ctx, q, m.ContractID, m.EntityType, m.EntityKey); err != nil {
+		if err := q.DeleteEntity(ctx, queries.DeleteEntityParams{
+			ContractID: m.ContractID,
+			EntityType: m.EntityType,
+			EntityKey:  m.EntityKey,
+		}); err != nil {
 			return fmt.Errorf("store: DeleteEntity %s/%s: %w", m.EntityType, m.EntityKey, err)
 		}
 	default:
@@ -258,70 +246,56 @@ WHERE contract_id=$1 AND entity_type=$2 AND entity_key=$3`
 
 // GetEntity fetches a single entity snapshot.
 func (s *Store) GetEntity(ctx context.Context, ref blockchain.EntityRef) (*blockchain.EntitySnapshot, error) {
-	const q = `
-SELECT contract_id, flavour_id, entity_type, entity_key, state, schema_version, last_event_id, last_block
-FROM blockchain.contract_entities
-WHERE contract_id=$1 AND entity_type=$2 AND entity_key=$3`
-	row := s.q().QueryRow(ctx, q, ref.ContractID, ref.EntityType, ref.EntityKey)
-	var snap blockchain.EntitySnapshot
-	var state []byte
-	err := row.Scan(
-		&snap.ContractID, &snap.FlavourID, &snap.EntityType, &snap.EntityKey,
-		&state, &snap.SchemaVersion, &snap.LastEventID, &snap.LastBlock,
-	)
+	row, err := s.q().GetEntity(ctx, queries.GetEntityParams{
+		ContractID: ref.ContractID,
+		EntityType: ref.EntityType,
+		EntityKey:  ref.EntityKey,
+	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("store: GetEntity: %w", err)
-		}
 		return nil, fmt.Errorf("store: GetEntity: %w", err)
 	}
-	snap.State = state
-	return &snap, nil
+	return &blockchain.EntitySnapshot{
+		ContractID:    row.ContractID,
+		FlavourID:     row.FlavourID,
+		EntityType:    row.EntityType,
+		EntityKey:     row.EntityKey,
+		State:         []byte(row.State),
+		SchemaVersion: int(row.SchemaVersion),
+		LastEventID:   row.LastEventID,
+		LastBlock:     row.LastBlock,
+	}, nil
 }
 
 // AdvanceCursor upserts the ingestion cursor for a contract+indexer pair.
 func (s *Store) AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error {
-	const q = `
-INSERT INTO blockchain.event_ingestion_cursors
-    (contract_id, indexer_name, last_block_number, last_block_hash)
-VALUES ($1,$2,$3,$4)
-ON CONFLICT (contract_id, indexer_name) DO UPDATE SET
-    last_block_number = EXCLUDED.last_block_number,
-    last_block_hash   = EXCLUDED.last_block_hash`
-	var bh *string
-	if blockHash != "" {
-		bh = &blockHash
-	}
-	if _, err := s.q().Exec(ctx, q, contractID, indexerName, blockNumber, bh); err != nil {
+	if err := s.q().AdvanceCursor(ctx, queries.AdvanceCursorParams{
+		ContractID:      contractID,
+		IndexerName:     indexerName,
+		LastBlockNumber: blockNumber,
+		LastBlockHash:   blockHash,
+	}); err != nil {
 		return fmt.Errorf("store: AdvanceCursor: %w", err)
 	}
 	return nil
 }
 
 // GetCursor returns the last ingested block number and hash for a contract+indexer.
-// Returns ErrCursorNotFound if no cursor row exists yet.
+// Returns ErrCursorNotFound when no cursor row exists yet.
 func (s *Store) GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error) {
-	const q = `
-SELECT last_block_number, COALESCE(last_block_hash,'')
-FROM blockchain.event_ingestion_cursors
-WHERE contract_id=$1 AND indexer_name=$2`
-	var blockNum int64
-	var blockHash string
-	err := s.q().QueryRow(ctx, q, contractID, indexerName).Scan(&blockNum, &blockHash)
+	row, err := s.q().GetCursor(ctx, queries.GetCursorParams{
+		ContractID:  contractID,
+		IndexerName: indexerName,
+	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return 0, "", blockchain.ErrCursorNotFound
 		}
 		return 0, "", fmt.Errorf("store: GetCursor: %w", err)
 	}
-	return blockNum, blockHash, nil
+	return row.LastBlockNumber, row.LastBlockHash, nil
 }
 
-// isUniqueViolation returns true if err is a Postgres unique-constraint violation.
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation
+// nullString maps an empty optional value to SQL NULL.
+func nullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
 }
-
-// suppress unused warning
-var _ = isUniqueViolation

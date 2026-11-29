@@ -1,7 +1,7 @@
 # `blockchain` — Plugin-based EVM contract indexer
 
 A framework for deterministically indexing EVM smart-contract events into
-Postgres, built around a plugin interface that isolates each contract family
+SQLite, built around a plugin interface that isolates each contract family
 into its own self-contained sub-package.
 
 `glintdough` is the reference implementation.
@@ -14,7 +14,7 @@ into its own self-contained sub-package.
 pkg/
 ├── blockchain/            # Root framework — Plugin interface, Registry, shared types, sentinel errors
 │   ├── chain/             # ethclient wrapper (the only authorised path to EVM RPC)
-│   ├── store/             # pgx/v5 wrapper (the only authorised path to SQL)
+│   ├── store/             # database/sql wrapper (the only authorised path to SQL)
 │   ├── schema/            # JSON Schema draft 2020-12 compiler/validator
 │   └── ingest/            # Ordered ingest pipeline (decode → insert → project → apply → advance)
 └── glintdough/            # GlintDough ERC-1155 plugin (reference implementation)
@@ -27,7 +27,7 @@ pkg/
 |---|---|---|
 | `blockchain` | stdlib, go-ethereum types | Any sub-package |
 | `blockchain/chain` | `blockchain`, go-ethereum | `store`, `ingest`, `schema`, sibling plugins |
-| `blockchain/store` | `blockchain`, pgx/v5 | `chain`, `ingest`, `schema`, sibling plugins |
+| `blockchain/store` | `blockchain`, `internal/db/queries`, `internal/db/schema`, `database/sql` | `chain`, `ingest`, `schema`, sibling plugins |
 | `blockchain/schema` | stdlib, jsonschema/v6 | Any other framework package |
 | `blockchain/ingest` | `blockchain`, `chain`, `store` | Sibling plugins |
 | `glintdough` | `blockchain`, go-ethereum | Any sibling plugin |
@@ -50,44 +50,78 @@ type Plugin interface {
     SchemaVersion() int
 
     ConfigSchema() json.RawMessage  // JSON Schema for contracts.config
-    ABI()          json.RawMessage  // full ABI JSON
+    Address()      common.Address   // deployed contract address for this flavour
+    ABI()          abi.ABI          // parsed contract ABI
 
     EventTypes()  []EventType       // catalogue of events the contract emits
     EntityTypes() []EntityType      // catalogue of derived-state objects maintained
 
     DecodeEvent(ctx, log) (*DecodedEvent, error)
     Project(ctx, event)  ([]EntityMutation, error)
+
+    Call(method string, params any) (output []byte, err error) // ABI-encode calldata only
 }
 ```
 
-Plugins register themselves into `blockchain.GlobalRegistry` via their
-package-level `init()` function. Importing the plugin package is enough to
-activate it — no manual wiring required.
-
-```go
-import _ "github.com/pat3icki/glint/pkg/glintdough" // side-effect: registers plugin
-```
+A plugin is a self-contained struct: its ABI, topic maps and embedded JSON
+Schemas are instance fields guarded by an `RWMutex`. Construct one with `New`,
+and register it explicitly from the application (the `server` package).
+Importing a plugin package has no side effects.
 
 ### Registry
 
+`Registry` is the main framework object. It owns the Ethereum client and all
+registered plugins. The server constructs one at startup:
+
 ```go
-// Register a plugin (called from init() inside each plugin package).
-blockchain.Register(plugin)
+client, err := chain.Dial(ctx, rpcURL)
+if err != nil { return err }
+
+registry := blockchain.NewRegistry(client)
+
+p := glintdough.New()
+p.SetAddress(common.HexToAddress("0xabc..."))
+registry.Register(p)
 
 // Look up a plugin at runtime.
-p, err := blockchain.Lookup("glintdough")
+p, err := registry.Lookup("glintdough")
 
 // Iterate all registered plugins (e.g. to seed the DB at startup).
-for _, p := range blockchain.GlobalRegistry.All() { ... }
+for _, p := range registry.All() { ... }
 ```
 
-`Register` panics on duplicate keys — consistent with `database/sql` driver
-registration.
+`Register` panics on duplicate keys. There are no package-level registration
+globals — every operation goes through the `Registry` instance.
+
+### Contract calls
+
+Only the `blockchain` package executes contract calls. A plugin's `Call`
+method merely encodes a method name and its parameters into calldata using
+the plugin's ABI; it never touches an RPC client. The `Registry` already owns
+the Ethereum client, so no caller argument is needed.
+
+```go
+output, err := registry.Call(ctx, "glintdough", "balanceOf", []any{"0xdef...", "7"})
+if err != nil { return err }
+
+p, err := registry.Lookup("glintdough")
+if err != nil { return err }
+values, err := p.ABI().Methods["balanceOf"].Outputs.Unpack(output)
+```
+
+`Registry.Call` looks up the plugin, asks `plugin.Call` for the calldata, then
+uses `bind.NewBoundContract(plugin.Address(), plugin.ABI(), registry.Client(), ...).CallRaw`
+against that address. The returned `output` is the raw ABI-encoded result.
+Failures are reported via `ErrUnknownMethod`, `ErrInvalidCallArgs` and
+`ErrCallFailed`.
+
+`Call` is a read-only `eth_call` simulation. The framework does not sign or
+submit state-changing transactions.
 
 ### Ingest pipeline
 
 For every EVM log, the `ingest.Indexer` executes these steps **in order**,
-each inside its own serialisable Postgres transaction:
+each inside its own SQLite transaction:
 
 ```
 FilterLogs (batch)
@@ -115,6 +149,9 @@ silently skipped.
 | `ErrInvalidData` | Decoded data fails JSON-Schema validation |
 | `ErrEventAlreadyIngested` | Unique constraint on `(contract_id, tx_hash, log_index)` fired |
 | `ErrCursorNotFound` | No cursor row exists for a given `contract_id + indexer_name` |
+| `ErrUnknownMethod` | `Call` can't find the function in the plugin's ABI |
+| `ErrInvalidCallArgs` | `Call` arguments don't match the ABI inputs |
+| `ErrCallFailed` | The underlying `eth_call` or result decoding failed |
 
 All errors are designed for use with `errors.Is`.
 
@@ -132,14 +169,22 @@ defer c.Close()
 
 latest, err := c.LatestBlockNumber(ctx)
 logs, err   := c.FilterLogs(ctx, ethereum.FilterQuery{...})
+
+// Read-only contract backend used by bind.BoundContract.
+address := common.HexToAddress("0xabc...")
+code, err   := c.CodeAt(ctx, address, nil)
+result, err := c.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, nil)
 ```
 
 ### `blockchain/store`
 
-Wraps `pgx/v5`. All SQL lives exclusively in this package.
+Wraps `database/sql` with the pure-Go `modernc.org/sqlite` driver. The store
+applies the embedded SQLite schema on startup and routes every statement
+through the generated `internal/db/queries` package — no hand-written SQL
+lives in this package.
 
 ```go
-s, err := store.New(ctx, "postgres://...")
+s, err := store.New(ctx, "file:glint.db")
 defer s.Close()
 
 // Idempotent — safe to call at every startup.
@@ -156,8 +201,25 @@ err = s.AdvanceCursor(ctx, contractID, indexerName, blockNum, blockHash)
 from, hash, err := s.GetCursor(ctx, contractID, indexerName)
 ```
 
-`store.WithTx` wraps a callback in a serialisable transaction and rolls back
-on any error.
+`store.WithTx` wraps a callback in a transaction and rolls back on any error.
+
+### `internal/db` (schema and queries)
+
+| Path | Purpose |
+|---|---|
+| `internal/db/schema/sqlite.sql` | Idempotent SQLite DDL (embedded with `go:embed`) |
+| `internal/db/queries/*.sql` | Named SQL statements with sqlc annotations |
+| `internal/db/queries/*.sql.go` | Generated, type-safe Go query methods (`sqlc generate`) |
+
+`sqlc.yaml` configures sqlc with the `sqlite` engine. Regenerate the query
+package after changing any `.sql` file:
+
+```sh
+sqlc generate
+```
+
+The PostgreSQL schema and the `pgx` driver have been removed; SQLite is the
+only supported database.
 
 ### `blockchain/schema`
 
@@ -230,25 +292,40 @@ Implements the `GlintDough` ERC-1155 collateral-backed gift card contract.
 
 ### Registration
 
+The server constructs and registers the plugin explicitly:
+
 ```go
-import _ "github.com/pat3icki/glint/pkg/glintdough"
+import "github.com/pat3icki/glint/pkg/glintdough"
+
+registry := blockchain.NewRegistry(client)
+
+p := glintdough.New()
+p.SetAddress(common.HexToAddress("0xabc..."))
+registry.Register(p)
 ```
 
-The plugin's `init()` calls `blockchain.Register(New())` automatically.
+### Contract calls
+
+`plugin.Call(method, params)` ABI-encodes any function in the GlintDough ABI by
+name, including `paused`, `exists`, `balanceOf`, `balanceOfBatch`,
+`collateralTokens`, `getToken`, `getTokenByAddress`, `uri` and `vouchers`.
+Arguments are matched against the ABI inputs, so no per-method Go handlers are
+needed. The actual `eth_call` is executed by `registry.Call`, using the client
+owned by the registry.
 
 ---
 
 ## Writing a new plugin
 
 1. Create `pkg/<name>/` — never import `glintdough` or any sibling.
-2. Implement `blockchain.Plugin` (all 9 methods).
-3. Add a `register.go` with:
-   ```go
-   func init() { blockchain.Register(New()) }
-   ```
+2. Keep all state on the plugin struct (ABI, schemas, lookup maps) and guard it
+   with an `RWMutex`; avoid package-level mutable variables and `init()`.
+3. Implement `blockchain.Plugin` (all 12 methods, including `Address` and `Call`).
 4. Embed JSON Schemas for every event's `DataSchema` and each entity's
-   `StateSchema`. Use `schema.MustCompile` at init to catch bad schemas early.
-5. Call `store.SeedFlavour(ctx, plugin)` at application startup to idempotently
+   `StateSchema`, loading them into the struct in `New`.
+5. Register the plugin from `server` with `registry.Register(p)`, after setting
+   its deployed address and constructing `registry := blockchain.NewRegistry(client)`.
+6. Call `store.SeedFlavour(ctx, plugin)` at application startup to idempotently
    write the plugin's metadata to the database.
 
 ---
@@ -259,8 +336,9 @@ The plugin's `init()` calls `blockchain.Register(New())` automatically.
 - `context.Context` is the first argument of every method that may block.
 - `log/slog` for structured logging — no `fmt.Println` or `log.Printf`.
 - Sentinel errors only — no ad-hoc `errors.New` outside `errors.go`.
-- No raw SQL outside `blockchain/store`. No `ethclient` outside `blockchain/chain`.
-- No `panic` outside `Register` (duplicate key) and ABI parsing at `init`.
+- No raw SQL outside `internal/db/queries` (schema DDL lives in `internal/db/schema`). No `ethclient` outside `blockchain/chain`.
+- No `panic` outside `Register` (duplicate key) and parsing baked-in assets in
+  `New`. Registration is explicit in `server`, never an `init()` side effect.
 
 ---
 

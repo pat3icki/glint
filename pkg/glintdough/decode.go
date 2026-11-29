@@ -16,30 +16,23 @@ import (
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
-// topic0Map is built at init from the parsed ABI; maps topic0 hex → event name.
-var topic0Map map[string]string
-
-func init() {
-	topic0Map = make(map[string]string, len(parsedABI.Events))
-	for name, ev := range parsedABI.Events {
-		topic0Map[ev.ID.Hex()] = name
-	}
-}
-
 // decodeEvent decodes a raw EVM log into a DecodedEvent.
 // It returns blockchain.ErrUnknownEvent if the topic0 is not in the ABI.
-func decodeEvent(ctx context.Context, log ethtypes.Log) (*blockchain.DecodedEvent, error) {
+func (p *GlintDoughPlugin) decodeEvent(ctx context.Context, log ethtypes.Log) (*blockchain.DecodedEvent, error) {
 	if len(log.Topics) == 0 {
 		return nil, blockchain.ErrUnknownEvent
 	}
 	t0 := strings.ToLower(log.Topics[0].Hex())
 
-	eventName, ok := topic0Map[t0]
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	eventName, ok := p.topic0Map[t0]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", blockchain.ErrUnknownEvent, t0)
 	}
 
-	abiEvent := parsedABI.Events[eventName]
+	abiEvent := p.abi.Events[eventName]
 
 	// Decode non-indexed (data) fields.
 	dataMap := make(map[string]any)

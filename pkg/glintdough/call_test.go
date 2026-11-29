@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+
+package glintdough
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/pat3icki/glint/pkg/blockchain"
+)
+
+const callContractAddress = "0x00000000000000000000000000000000000000aa"
+
+var _ blockchain.Plugin = (*GlintDoughPlugin)(nil)
+
+func newCallTestPlugin() *GlintDoughPlugin {
+	p := New()
+	p.SetAddress(common.HexToAddress(callContractAddress))
+	return p
+}
+
+func testMethod(t *testing.T, p *GlintDoughPlugin, name string) abi.Method {
+	t.Helper()
+	method, ok := p.method(name)
+	if !ok {
+		t.Fatalf("ABI has no method %q", name)
+	}
+	return method
+}
+
+func wantCallData(t *testing.T, p *GlintDoughPlugin, method string, values ...any) []byte {
+	t.Helper()
+	m := testMethod(t, p, method)
+	packed, err := m.Inputs.Pack(values...)
+	if err != nil {
+		t.Fatalf("pack %s inputs: %v", method, err)
+	}
+	out := make([]byte, 0, len(m.ID)+len(packed))
+	out = append(out, m.ID[:]...)
+	return append(out, packed...)
+}
+
+func assertCalldata(t *testing.T, got, want []byte) {
+	t.Helper()
+	if !bytes.Equal(got, want) {
+		t.Errorf("calldata = %x, want %x", got, want)
+	}
+}
+
+func TestCallPositionalArgs(t *testing.T) {
+	p := newCallTestPlugin()
+	account := "0x0000000000000000000000000000000000000002"
+	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), big.NewInt(42))
+
+	got, err := p.Call("balanceOf", []any{account, "42"})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallNamedArgs(t *testing.T) {
+	p := newCallTestPlugin()
+	want := wantCallData(t, p, "exists", "gold-card")
+
+	got, err := p.Call("exists", map[string]any{"key": "gold-card"})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallRawJSONArgs(t *testing.T) {
+	p := newCallTestPlugin()
+	want := wantCallData(t, p, "exists", "gold-card")
+
+	got, err := p.Call("exists", json.RawMessage(`{"key":"gold-card"}`))
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallTypedParams(t *testing.T) {
+	p := newCallTestPlugin()
+	account := common.HexToAddress("0x0000000000000000000000000000000000000002")
+	want := wantCallData(t, p, "balanceOf", account, big.NewInt(42))
+
+	got, err := p.Call("balanceOf", []any{account, big.NewInt(42)})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallNoArgs(t *testing.T) {
+	p := newCallTestPlugin()
+	want := wantCallData(t, p, "paused")
+
+	got, err := p.Call("paused", nil)
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallArrayArgs(t *testing.T) {
+	p := newCallTestPlugin()
+	accounts := []common.Address{
+		common.HexToAddress("0x0000000000000000000000000000000000000002"),
+		common.HexToAddress("0x0000000000000000000000000000000000000003"),
+	}
+	ids := []*big.Int{big.NewInt(1), big.NewInt(2)}
+	want := wantCallData(t, p, "balanceOfBatch", accounts, ids)
+
+	got, err := p.Call("balanceOfBatch", []any{
+		[]string{
+			"0x0000000000000000000000000000000000000002",
+			"0x0000000000000000000000000000000000000003",
+		},
+		[]any{"1", 2},
+	})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallFixedBytes(t *testing.T) {
+	p := newCallTestPlugin()
+	role := "0x" + strings.Repeat("ab", 32)
+	want := wantCallData(t, p, "getRoleAdmin", common.HexToHash(role))
+
+	got, err := p.Call("getRoleAdmin", []any{role})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	assertCalldata(t, got, want)
+}
+
+func TestCallUnknownMethod(t *testing.T) {
+	p := newCallTestPlugin()
+	_, err := p.Call("verifyCardAuthenticity", nil)
+	if !errors.Is(err, blockchain.ErrUnknownMethod) {
+		t.Fatalf("error = %v, want ErrUnknownMethod", err)
+	}
+}
+
+func TestCallInvalidArgs(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		params any
+	}{
+		{"wrong arg count", "exists", nil},
+		{"wrong arg type", "exists", []any{7}},
+		{"bad number", "uri", []any{"seven"}},
+		{"overflowing uint8", "addCollateralToken", []any{"USDC", "0x0000000000000000000000000000000000000002", "USD Coin", 300}},
+		{"bad json", "exists", json.RawMessage(`[`)},
+		{"trailing json", "exists", json.RawMessage(`["a"] ["b"]`)},
+		{"unmarshalable params", "exists", func() {}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newCallTestPlugin()
+			_, err := p.Call(tc.method, tc.params)
+			if !errors.Is(err, blockchain.ErrInvalidCallArgs) {
+				t.Fatalf("error = %v, want ErrInvalidCallArgs", err)
+			}
+		})
+	}
+}

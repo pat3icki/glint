@@ -24,4 +24,13 @@ var (
 
 	// ErrCursorNotFound is returned when there is no cursor row for the given contract+indexer.
 	ErrCursorNotFound = errors.New("blockchain: cursor not found")
+
+	// ErrUnknownMethod is returned when Call cannot find the function in the plugin's ABI.
+	ErrUnknownMethod = errors.New("blockchain: unknown contract method")
+
+	// ErrInvalidCallArgs is returned when Call arguments do not match the ABI inputs.
+	ErrInvalidCallArgs = errors.New("blockchain: invalid call arguments")
+
+	// ErrCallFailed is returned when the underlying eth_call fails.
+	ErrCallFailed = errors.New("blockchain: contract call failed")
 )

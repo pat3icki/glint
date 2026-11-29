@@ -2,8 +2,9 @@
 
 // Package blockchain provides the plugin framework for indexing EVM smart contracts.
 //
-// Plugins are registered at program start via [Register] (typically from a sub-package's
-// init function) and looked up at runtime via [GlobalRegistry].
+// [Registry] is the main entry point: the application constructs it with its
+// Ethereum client, registers plugins on it, and uses it for lookups and calls.
+// Plugin packages have no registration side effects.
 //
 // Rule: this package never imports any sub-package; sub-packages never import siblings.
 package blockchain
@@ -14,6 +15,9 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
 )
 
@@ -38,9 +42,13 @@ type Plugin interface {
 	// blockchain.contracts.config for this flavour.
 	ConfigSchema() json.RawMessage
 
-	// ABI returns the full ABI JSON as a raw byte slice.
-	// Used by the store to populate glint_flavours.abi.
-	ABI() json.RawMessage
+	// Address returns the deployed contract address for this flavour.
+	// The blockchain package uses it as the target of every Call.
+	Address() common.Address
+
+	// ABI returns the parsed contract ABI. The store marshals it to JSON
+	// for glint_flavours.abi; the blockchain package uses it to execute calls.
+	ABI() abi.ABI
 
 	// EventTypes returns metadata for every event this flavour can emit.
 	EventTypes() []EventType
@@ -56,22 +64,35 @@ type Plugin interface {
 	// Project maps a decoded event to zero or more entity mutations.
 	// Mutations are applied atomically within the same database transaction as InsertEvent.
 	Project(ctx context.Context, event *DecodedEvent) ([]EntityMutation, error)
+
+	// Call encodes method and params into ABI calldata for this flavour.
+	// It performs no network I/O: only the blockchain package executes calls.
+	// Implementations return [ErrUnknownMethod] or [ErrInvalidCallArgs].
+	Call(method string, params any) (output []byte, err error)
 }
 
-// Registry is a thread-safe map from FlavourKey to Plugin.
+// Registry is the main framework object. It owns the Ethereum client used for
+// contract calls and the set of registered plugins, keyed by FlavourKey.
 type Registry struct {
 	mu      sync.RWMutex
+	client  bind.ContractCaller
 	plugins map[string]Plugin
 }
 
-// NewRegistry returns an empty, ready-to-use Registry.
-func NewRegistry() *Registry {
-	return &Registry{plugins: make(map[string]Plugin)}
+// NewRegistry returns an empty Registry backed by client. The client is the
+// only Ethereum RPC dependency in the framework; plugins never see it.
+func NewRegistry(client bind.ContractCaller) *Registry {
+	return &Registry{
+		client:  client,
+		plugins: make(map[string]Plugin),
+	}
 }
 
+// Client returns the Ethereum client owned by the registry.
+func (r *Registry) Client() bind.ContractCaller { return r.client }
+
 // Register adds p to the registry.
-// It panics if a plugin with the same FlavourKey is already registered —
-// consistent with how Go's database/sql drivers and log handlers register themselves.
+// It panics if a plugin with the same FlavourKey is already registered.
 func (r *Registry) Register(p Plugin) {
 	key := p.FlavourKey()
 	if key == "" {
@@ -106,13 +127,3 @@ func (r *Registry) All() []Plugin {
 	}
 	return out
 }
-
-// GlobalRegistry is the process-wide plugin registry.
-// Sub-packages register into this via their init() functions.
-var GlobalRegistry = NewRegistry()
-
-// Register is a package-level convenience wrapper around GlobalRegistry.Register.
-func Register(p Plugin) { GlobalRegistry.Register(p) }
-
-// Lookup is a package-level convenience wrapper around GlobalRegistry.Lookup.
-func Lookup(flavourKey string) (Plugin, error) { return GlobalRegistry.Lookup(flavourKey) }

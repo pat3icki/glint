@@ -383,7 +383,7 @@ func balanceMutations(e *blockchain.DecodedEvent, deltas []balanceDelta) []block
 			deltaVal = big.NewInt(0)
 		}
 		// We emit the raw delta as the state — the store uses ON CONFLICT DO UPDATE.
-		// Accurate running totals require read-before-write or Postgres expression updates.
+		// Accurate running totals require read-before-write or SQL expression updates.
 		// For replay correctness, a full replay produces the correct final state because
 		// the last TransferSingle/Batch sets the entity state. However for live indexing
 		// we mark the balance in terms of the event's value (positive or negative).
