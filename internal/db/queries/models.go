@@ -8,22 +8,6 @@ import (
 	"database/sql"
 )
 
-type AppContext struct {
-	ID          int64
-	CurrentUser string
-}
-
-type AuditLog struct {
-	ID        int64
-	Action    string
-	TableName string
-	RecordPk  string
-	OldData   sql.NullString
-	NewData   sql.NullString
-	ChangedBy sql.NullString
-	LoggedAt  string
-}
-
 type BlockchainContract struct {
 	ID                  string
 	IssuerID            string

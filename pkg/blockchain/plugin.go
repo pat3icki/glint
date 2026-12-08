@@ -6,7 +6,8 @@
 // Ethereum client, registers plugins on it, and uses it for lookups and calls.
 // Plugin packages have no registration side effects.
 //
-// Rule: this package never imports any sub-package; sub-packages never import siblings.
+// Rule: this package only imports the leaf schema sub-package; sub-packages
+// never import siblings.
 package blockchain
 
 import (
@@ -19,6 +20,8 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
+
+	"github.com/pat3icki/glint/pkg/blockchain/schema"
 )
 
 // Plugin is the interface every smart-contract family must implement.
@@ -65,26 +68,33 @@ type Plugin interface {
 	// Mutations are applied atomically within the same database transaction as InsertEvent.
 	Project(ctx context.Context, event *DecodedEvent) ([]EntityMutation, error)
 
-	// Call encodes method and params into ABI calldata for this flavour.
+	// FunctionSchema returns a draft 2020-12 JSON Schema for the params
+	// accepted by EncodeCaller for method, or nil when method is not an
+	// external function of this flavour. Registry.Call validates params against it.
+	FunctionSchema(method string) json.RawMessage
+
+	// EncodeCaller encodes method and params into ABI calldata for this flavour.
 	// It performs no network I/O: only the blockchain package executes calls.
 	// Implementations return [ErrUnknownMethod] or [ErrInvalidCallArgs].
-	Call(method string, params any) (output []byte, err error)
+	EncodeCaller(method string, params any) (output []byte, err error)
 }
 
 // Registry is the main framework object. It owns the Ethereum client used for
 // contract calls and the set of registered plugins, keyed by FlavourKey.
 type Registry struct {
-	mu      sync.RWMutex
-	client  bind.ContractCaller
-	plugins map[string]Plugin
+	mu          sync.RWMutex
+	client      bind.ContractCaller
+	plugins     map[string]Plugin
+	schemaCache map[string]*schema.Schema
 }
 
 // NewRegistry returns an empty Registry backed by client. The client is the
 // only Ethereum RPC dependency in the framework; plugins never see it.
 func NewRegistry(client bind.ContractCaller) *Registry {
 	return &Registry{
-		client:  client,
-		plugins: make(map[string]Plugin),
+		client:      client,
+		plugins:     make(map[string]Plugin),
+		schemaCache: make(map[string]*schema.Schema),
 	}
 }
 

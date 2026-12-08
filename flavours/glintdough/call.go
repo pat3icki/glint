@@ -18,10 +18,11 @@ import (
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
-// Call implements blockchain.Plugin. It only encodes method and params into
-// ABI calldata; executing the eth_call is exclusively the blockchain package's
-// job. The returned bytes are the 4-byte selector followed by packed inputs.
-func (p *GlintDoughPlugin) Call(method string, params any) ([]byte, error) {
+// EncodeCaller implements blockchain.Plugin. It only encodes method and params
+// into ABI calldata; executing the eth_call is exclusively the blockchain
+// package's job. The returned bytes are the 4-byte selector followed by packed
+// inputs.
+func (p *GlintDoughPlugin) EncodeCaller(method string, params any) ([]byte, error) {
 	p.mu.RLock()
 	contractABI := p.abi
 	p.mu.RUnlock()

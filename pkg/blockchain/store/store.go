@@ -74,15 +74,6 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// SetActor sets the actor recorded by the audit triggers. Call it inside a
-// WithTx callback so that the change is rolled back with the transaction.
-func (s *Store) SetActor(ctx context.Context, actor string) error {
-	if err := s.q().SetActor(ctx, actor); err != nil {
-		return fmt.Errorf("store: SetActor: %w", err)
-	}
-	return nil
-}
-
 // WithTx runs fn inside a transaction. If fn returns an error the transaction
 // is rolled back; otherwise it is committed. Calls made while already inside
 // a transaction simply reuse it (SQLite has no real nested transactions).

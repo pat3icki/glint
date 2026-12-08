@@ -22,9 +22,9 @@ import (
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
-	"github.com/pat3icki/glint/pkg/blockchain/chain"
 	"github.com/pat3icki/glint/pkg/blockchain/store"
 )
 
@@ -49,16 +49,16 @@ type Config struct {
 type Indexer struct {
 	cfg    Config
 	plugin blockchain.Plugin
-	chain  *chain.Client
+	client *ethclient.Client
 	store  *store.Store
 }
 
-// New creates a new Indexer.
-func New(cfg Config, p blockchain.Plugin, c *chain.Client, s *store.Store) *Indexer {
+// New creates a new Indexer backed by the given Ethereum client.
+func New(cfg Config, p blockchain.Plugin, c *ethclient.Client, s *store.Store) *Indexer {
 	if cfg.BlockBatchSize == 0 {
 		cfg.BlockBatchSize = 2000
 	}
-	return &Indexer{cfg: cfg, plugin: p, chain: c, store: s}
+	return &Indexer{cfg: cfg, plugin: p, client: c, store: s}
 }
 
 // RunOnce fetches all new logs up to the current chain head and processes them.
@@ -70,15 +70,16 @@ func (idx *Indexer) RunOnce(ctx context.Context) error {
 			fromBlock = idx.cfg.StartBlock
 		} else {
 			return fmt.Errorf("ingest: GetCursor: %w", err)
-		} 
+		}
 	} else {
 		fromBlock++ // resume from the block after the last processed one
 	}
 
-	latestBlock, err := idx.chain.LatestBlockNumber(ctx)
+	header, err := idx.client.HeaderByNumber(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("ingest: LatestBlockNumber: %w", err)
+		return fmt.Errorf("ingest: HeaderByNumber: %w", err)
 	}
+	latestBlock := header.Number.Int64()
 	if fromBlock > latestBlock {
 		slog.Debug("ingest: nothing to do", "contract", idx.cfg.ContractID, "from", fromBlock, "latest", latestBlock)
 		return nil
@@ -98,7 +99,7 @@ func (idx *Indexer) RunOnce(ctx context.Context) error {
 			ToBlock:   big.NewInt(toBlock),
 			Addresses: []common.Address{addr},
 		}
-		logs, err := idx.chain.FilterLogs(ctx, q)
+		logs, err := idx.client.FilterLogs(ctx, q)
 		if err != nil {
 			return fmt.Errorf("ingest: FilterLogs [%d,%d]: %w", fromBlock, toBlock, err)
 		}

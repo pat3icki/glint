@@ -14,7 +14,6 @@ type Querier interface {
 	GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error)
 	GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error)
 	InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error)
-	SetActor(ctx context.Context, currentUser string) error
 	UpsertEntity(ctx context.Context, arg UpsertEntityParams) error
 	UpsertEntityType(ctx context.Context, arg UpsertEntityTypeParams) error
 	UpsertEventType(ctx context.Context, arg UpsertEventTypeParams) error

@@ -9,16 +9,14 @@ SQLite has no user-defined schemas, so the former PostgreSQL schemas are represe
 | Former schema | SQLite objects | Purpose |
 |---|---|---|
 | `blockchain` | `blockchain_*` tables | Registry, contracts, raw events, derived entities, cursors, tokens |
-| `schema_logs` | `audit_logs` | The audit trail |
 | `public` | `issuers` | Platform users |
-| — | `app_context` | Transaction actor used by audit triggers |
 
 Conventions used throughout:
 
 - Addresses, hashes and UUIDs are stored as lowercase `0x`-prefixed hex / canonical UUID **TEXT**. Normalisation is the application's responsibility (SQLite has no PostgreSQL domains).
 - JSON documents are stored as **TEXT** and shape-checked with SQLite's JSON1 functions (`json_type`).
-- There are **no `created_at` / `updated_at` columns**. Row history lives in `audit_logs`, written by triggers.
-- The script is **idempotent** (`IF NOT EXISTS`, `INSERT OR IGNORE`), and is applied automatically by `store.New` via `go:embed`.
+- There are **no `created_at` / `updated_at` columns**; the schema does not maintain row history.
+- The script is **idempotent** (`CREATE ... IF NOT EXISTS`), and is applied automatically by `store.New` via `go:embed`.
 - SQLite does not validate JSON Schema natively, so the **application validates JSON writes** against the schemas stored in the registry.
 - The DDL lives in `internal/db/schema/sqlite.sql`; all application queries live in `internal/db/queries` and are generated with `sqlc generate` (`sqlc.yaml`, engine `sqlite`).
 
@@ -42,7 +40,7 @@ erDiagram
     ISSUERS {
         text id PK
         text email UK "unique on LOWER(email)"
-        text password_hash "excluded from audit"
+        text password_hash "credential hash"
         text organization_name
     }
     GLINT_FLAVOURS {
@@ -104,15 +102,6 @@ erDiagram
         text symbol
         int decimals
     }
-    AUDIT_LOGS {
-        integer id PK
-        text action "CREATE / UPDATE / DELETE"
-        text table_name
-        text record_pk "JSON object"
-        text old_data "JSON object"
-        text new_data "JSON object"
-        text changed_by
-    }
 ```
 
 **Reading the diagram**
@@ -122,13 +111,11 @@ erDiagram
 | Registry | `blockchain_glint_flavours`, `blockchain_flavour_event_types`, `blockchain_flavour_entity_types` | Flavours, their events and derived-state types, with JSON Schemas |
 | Platform | `issuers`, `blockchain_contracts`, `blockchain_tokens` | Who deploys what, and where |
 | Chain data | `blockchain_contract_events`, `blockchain_contract_entities`, `blockchain_event_ingestion_cursors` | Decoded logs, derived state, indexer progress |
-| Audit | `audit_logs` | Written by triggers; no foreign keys by design |
 
 Notes:
 
 - `contract_events` and `contract_entities` also reference `contracts (id, flavour_id)` as a composite key, so a row's flavour always matches its contract's flavour.
 - `tokens` is a standalone reference table with no foreign keys.
-- `audit_logs` records `table_name` and `record_pk` as data, so it can audit any table.
 
 ---
 
@@ -139,36 +126,6 @@ Notes:
 - `PRAGMA foreign_keys = ON` is part of the schema script; it must be enabled on every connection. `store.New` uses a single connection, which also makes writes and transaction state predictable.
 - There are no PostgreSQL domains. Addresses/hashes are lowercase TEXT; UUIDs are generated in Go (`google/uuid`) because SQLite cannot call functions in a column default.
 - JSON payload columns carry `json_type(...) = 'object'/'array'` CHECK constraints. Full JSON Schema validation happens in the application.
-
-### 3.2 `audit_logs` (audit trail)
-
-One row per `INSERT`, `UPDATE` or `DELETE` on an audited table.
-
-| Column | Role |
-|---|---|
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
-| `action` | `CREATE`, `UPDATE` or `DELETE` |
-| `table_name` | Name of the affected table |
-| `record_pk` | JSON object of the affected row's primary-key columns (supports composite keys) |
-| `old_data` / `new_data` | Row snapshots before and after the change |
-| `changed_by` | Actor, read from `app_context.current_user` |
-| `logged_at` | `strftime('%Y-%m-%dT%H:%M:%fZ','now')` |
-
-A `CHECK` constraint (`logs_payload_matches_action`) enforces the payload shape: `CREATE` has only `new_data`, `DELETE` has only `old_data`, `UPDATE` has both. Indexes cover lookups by table/time and by action.
-
-Set the actor inside a transaction with the `SetActor` query (exposed as `store.SetActor`):
-
-```go
-err := store.WithTx(ctx, func(tx *store.Store) error {
-    return tx.SetActor(ctx, "issuer-id-or-service")
-})
-```
-
-Because the actor row lives in the same SQLite database, setting it inside a transaction is rolled back with the transaction.
-
-### 3.3 Audit triggers
-
-SQLite has no `plpgsql` or `to_jsonb()`. Each audited table therefore has three explicit triggers (`_insert`, `_update`, `_delete`) that build their JSON payloads with `json_object()` and `json()`. Update triggers compare mutable columns in the `WHEN` clause (`OLD.col IS NOT NEW.col`) to skip no-op updates. `issuers.password_hash` is never included in the payload.
 
 ---
 
@@ -190,7 +147,7 @@ The root of the registry. One row per supported contract type.
 | `schema_version` | Version counter for the flavour definition (> 0) |
 | `is_active` | Soft switch to disable a flavour without deleting it |
 
-`config_schema` must be a JSON object. Audited.
+`config_schema` must be a JSON object.
 
 #### `blockchain_flavour_event_types`
 Every event a flavour can emit. Composite PK `(flavour_id, event_type)`.
@@ -204,7 +161,7 @@ Every event a flavour can emit. Composite PK `(flavour_id, event_type)`.
 | `data_schema` | JSON Schema for `contract_events.data` |
 | `schema_version`, `is_active` | Versioning and soft-disable |
 
-A partial unique index on `(flavour_id, topic0)` (where `topic0 IS NOT NULL`) allows one event type per signature within a flavour. Cascades on flavour deletion. Audited.
+A partial unique index on `(flavour_id, topic0)` (where `topic0 IS NOT NULL`) allows one event type per signature within a flavour. Cascades on flavour deletion.
 
 #### `blockchain_flavour_entity_types`
 Derived state objects maintained from events. Composite PK `(flavour_id, entity_type)`.
@@ -216,8 +173,6 @@ Derived state objects maintained from events. Composite PK `(flavour_id, entity_
 | `state_schema` | JSON Schema for `contract_entities.state` |
 | `schema_version`, `is_active` | Versioning and soft-disable |
 
-Audited.
-
 ### 4.2 Platform tables
 
 #### `issuers`
@@ -228,11 +183,11 @@ Accounts that deploy and own contracts.
 | `id` | UUID primary key |
 | `display_name` | Optional unique public name |
 | `email` | Login identifier, unique case-insensitively via `LOWER(email)` |
-| `password_hash` | Credential hash, excluded from audit payloads |
+| `password_hash` | Credential hash |
 | `organization_name`, `description`, `website` | Profile information |
 
 #### `blockchain_tokens`
-Optional generic ERC-20 reference data, scoped per network. Unique on `(evm_network, smart_contract)`; `decimals` is checked to be 0–77; partial index for active rows. Audited.
+Optional generic ERC-20 reference data, scoped per network. Unique on `(evm_network, smart_contract)`; `decimals` is checked to be 0–77; partial index for active rows.
 
 ### 4.3 Deployment table
 
@@ -249,7 +204,7 @@ One row per deployed contract instance: deployment metadata in typed columns, fl
 | `config` | Flavour-specific configuration, validated against `config_schema` |
 | `config_schema_version` | Flavour schema version used to validate `config` |
 
-`unique_contract_id_flavour (id, flavour_id)` allows child tables to reference both columns, guaranteeing a child row's flavour matches its contract's flavour. Audited.
+`unique_contract_id_flavour (id, flavour_id)` allows child tables to reference both columns, guaranteeing a child row's flavour matches its contract's flavour.
 
 ### 4.4 Chain data tables
 
@@ -268,7 +223,7 @@ One row per on-chain log, raw and decoded together: the append-only record of wh
 | `topics` | Raw topics (JSON array) |
 | `data` | Decoded payload (JSON object) |
 
-Indexes cover access by contract/block, contract/type, flavour/type, tx hash and timestamp. **Not audited**: it is append-only chain data with its own timestamps.
+Indexes cover access by contract/block, contract/type, flavour/type, tx hash and timestamp.
 
 #### `blockchain_contract_entities`
 Generic derived state: one row per object, keyed by `(contract_id, entity_type, entity_key)`.
@@ -282,7 +237,7 @@ Generic derived state: one row per object, keyed by `(contract_id, entity_type, 
 | `last_event_id` | Event that last changed this entity (`ON DELETE SET NULL`) |
 | `last_block` | Block of the last change |
 
-Indexed by `(flavour_id, entity_type)`. **Not audited**: high-churn and rebuildable by replaying `contract_events`.
+Indexed by `(flavour_id, entity_type)`.
 
 #### `blockchain_event_ingestion_cursors`
 Indexer progress, one row per `(contract_id, indexer_name)`.
@@ -292,8 +247,6 @@ Indexer progress, one row per `(contract_id, indexer_name)`.
 | `indexer_name` | Allows several independent indexers (live, backfill) per contract |
 | `last_block_number` | Last block processed (>= 0) |
 | `last_block_hash` | Hash of that block, useful for reorg detection |
-
-**Not audited**, because it is written constantly.
 
 ### 4.5 `contract_events` vs `contract_entities`
 
@@ -308,7 +261,6 @@ Indexer progress, one row per `(contract_id, indexer_name)`.
 | Validated by | event type's `data_schema` | entity type's `state_schema` |
 | Source of truth? | **Yes** | **No**, it is derived |
 | Rebuildable? | Only by re-reading the chain | Yes, by replaying events |
-| Audited? | No | No |
 | Traceability | `block_number`, `block_hash`, `block_timestamp` | `last_event_id`, `last_block` |
 
 Each event is stored once. If it affects an object, the program updates that object's entity row and records which event did so. If entities are ever wrong, the table can be truncated and rebuilt by replaying events in `(block_number, log_index)` order.
@@ -350,7 +302,6 @@ Registry rows carry `schema_version`; instance rows record the version they were
 2. **Deploy a contract.** Insert into `blockchain_contracts` after validating `config`.
 3. **Ingest logs.** Match each log's `topic0` to an `event_type`, decode, validate and insert into `blockchain_contract_events`. The unique `(contract_id, tx_hash, log_index)` key makes re-ingestion safe; cursors record progress.
 4. **Derive state.** Apply events to upsert `blockchain_contract_entities`, recording `last_event_id` and `last_block`.
-5. **Audit.** Triggers write registry/issuer/token/contract changes to `audit_logs`.
 
 ### 5.6 Illustrative example
 
@@ -381,8 +332,6 @@ After this, the indexer can ingest `Deposited` events and maintain `position` en
 |---|---|---|
 | SQLite instead of PostgreSQL | Zero-service, embedded database; pure-Go driver (`modernc.org/sqlite`) keeps builds simple | Single-writer; not suited to multi-node deployments |
 | JSON Schema validated in the application | SQLite has no native JSON Schema validation; schemas stay dynamic data | Database enforces only object/array shape via `json_type` |
-| Audit via explicit triggers instead of timestamp columns | One consistent history mechanism with before/after snapshots and actor | No "last modified" column; no-op-update suppression enumerates columns per table |
-| `contract_events` / `contract_entities` not audited | Events are append-only with chain timestamps; entities are high-churn and rebuildable | Manual edits to these tables are not tracked |
 | Composite keys for flavour consistency | The database prevents cross-flavour data | Wider keys and foreign keys |
 | UUIDs generated in Go | SQLite cannot call `random()` in a DEFAULT clause | Writers must supply an id |
 | Lowercase address/hash convention | Consistent matching, no case-related duplicates | Writers must normalise before insert |
@@ -392,7 +341,6 @@ After this, the indexer can ingest `Deposited` events and maintain `position` en
 ## 7. Operational notes
 
 - `store.New(ctx, dsn)` applies the schema on startup; the DSN is any SQLite filename/URI accepted by `modernc.org/sqlite` (for example `file:glint.db`).
-- Set the actor inside a transaction with `tx.SetActor` so audit rows carry `changed_by`.
 - Deleting a contract cascades to its events, entities and cursors.
 - Event/entity types cannot be deleted while events/entities use them (`RESTRICT`). Set `is_active = 0` to retire them instead.
 - When schemas change, bump `schema_version` and keep the old semantics available so historical rows remain readable.

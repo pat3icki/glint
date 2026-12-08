@@ -13,26 +13,27 @@ into its own self-contained sub-package.
 ```
 pkg/
 ├── blockchain/            # Root framework — Plugin interface, Registry, shared types, sentinel errors
-│   ├── chain/             # ethclient wrapper (the only authorised path to EVM RPC)
 │   ├── store/             # database/sql wrapper (the only authorised path to SQL)
 │   ├── schema/            # JSON Schema draft 2020-12 compiler/validator
 │   └── ingest/            # Ordered ingest pipeline (decode → insert → project → apply → advance)
 └── glintdough/            # GlintDough ERC-1155 plugin (reference implementation)
-    └── schemas/           # Embedded JSON Schemas for every event and entity type
+    └── config_schema.json # Only embedded JSON file; event schemas come from the ABI
 ```
+
+EVM RPC access uses go-ethereum's `ethclient.Client` directly; there is no
+chain wrapper package.
 
 ### Import rules
 
 | Package | May import | Must NOT import |
 |---|---|---|
-| `blockchain` | stdlib, go-ethereum types | Any sub-package |
-| `blockchain/chain` | `blockchain`, go-ethereum | `store`, `ingest`, `schema`, sibling plugins |
-| `blockchain/store` | `blockchain`, `internal/db/queries`, `internal/db/schema`, `database/sql` | `chain`, `ingest`, `schema`, sibling plugins |
+| `blockchain` | stdlib, go-ethereum types, leaf `schema` package | Any other sub-package |
+| `blockchain/store` | `blockchain`, `internal/db/queries`, `internal/db/schema`, `database/sql` | `ingest`, `schema`, sibling plugins |
 | `blockchain/schema` | stdlib, jsonschema/v6 | Any other framework package |
-| `blockchain/ingest` | `blockchain`, `chain`, `store` | Sibling plugins |
+| `blockchain/ingest` | `blockchain`, `ethclient`, `store` | Sibling plugins |
 | `glintdough` | `blockchain`, go-ethereum | Any sibling plugin |
 
-The root package never imports sub-packages. Sub-packages never import siblings.
+The root package only imports the leaf `schema` sub-package. Sub-packages never import siblings.
 
 ---
 
@@ -59,7 +60,8 @@ type Plugin interface {
     DecodeEvent(ctx, log) (*DecodedEvent, error)
     Project(ctx, event)  ([]EntityMutation, error)
 
-    Call(method string, params any) (output []byte, err error) // ABI-encode calldata only
+    FunctionSchema(method string) json.RawMessage // params schema for EncodeCaller, nil if unknown
+    EncodeCaller(method string, params any) (output []byte, err error) // ABI-encode calldata only
 }
 ```
 
@@ -74,8 +76,9 @@ Importing a plugin package has no side effects.
 registered plugins. The server constructs one at startup:
 
 ```go
-client, err := chain.Dial(ctx, rpcURL)
+client, err := ethclient.DialContext(ctx, rpcURL)
 if err != nil { return err }
+defer client.Close()
 
 registry := blockchain.NewRegistry(client)
 
@@ -91,16 +94,24 @@ for _, p := range registry.All() { ... }
 ```
 
 `Register` panics on duplicate keys. There are no package-level registration
-globals — every operation goes through the `Registry` instance.
+globals — every operation goes through the `Registry` instance. The same
+`*ethclient.Client` is passed to `ingest.New`; no wrapper is involved.
 
 ### Contract calls
 
-Only the `blockchain` package executes contract calls. A plugin's `Call`
+Only the `blockchain` package executes contract calls. A plugin's `EncodeCaller`
 method merely encodes a method name and its parameters into calldata using
 the plugin's ABI; it never touches an RPC client. The `Registry` already owns
 the Ethereum client, so no caller argument is needed.
 
+`Registry.Call` first validates `params` against the schema returned by
+`Plugin.FunctionSchema(method)`. Plugins generate those schemas from their ABI
+with `pkg/abischema.ExternalFunctionType`; a plugin returning `nil` opts out of
+validation. Wide integers must be decimal strings and addresses lowercase
+`0x`-prefixed hex, matching the generated schema.
+
 ```go
+// Positional params are validated against the ABI-generated array schema.
 output, err := registry.Call(ctx, "glintdough", "balanceOf", []any{"0xdef...", "7"})
 if err != nil { return err }
 
@@ -109,7 +120,7 @@ if err != nil { return err }
 values, err := p.ABI().Methods["balanceOf"].Outputs.Unpack(output)
 ```
 
-`Registry.Call` looks up the plugin, asks `plugin.Call` for the calldata, then
+`Registry.Call` looks up the plugin, asks `plugin.EncodeCaller` for the calldata, then
 uses `bind.NewBoundContract(plugin.Address(), plugin.ABI(), registry.Client(), ...).CallRaw`
 against that address. The returned `output` is the raw ABI-encoded result.
 Failures are reported via `ErrUnknownMethod`, `ErrInvalidCallArgs` and
@@ -149,8 +160,8 @@ silently skipped.
 | `ErrInvalidData` | Decoded data fails JSON-Schema validation |
 | `ErrEventAlreadyIngested` | Unique constraint on `(contract_id, tx_hash, log_index)` fired |
 | `ErrCursorNotFound` | No cursor row exists for a given `contract_id + indexer_name` |
-| `ErrUnknownMethod` | `Call` can't find the function in the plugin's ABI |
-| `ErrInvalidCallArgs` | `Call` arguments don't match the ABI inputs |
+| `ErrUnknownMethod` | `EncodeCaller` can't find the function in the plugin's ABI |
+| `ErrInvalidCallArgs` | Call params fail schema validation or ABI input checks |
 | `ErrCallFailed` | The underlying `eth_call` or result decoding failed |
 
 All errors are designed for use with `errors.Is`.
@@ -158,23 +169,6 @@ All errors are designed for use with `errors.Is`.
 ---
 
 ## Sub-packages
-
-### `blockchain/chain`
-
-Wraps `ethclient.Client`. No other package may import `ethclient` directly.
-
-```go
-c, err := chain.Dial(ctx, "wss://mainnet.example.com")
-defer c.Close()
-
-latest, err := c.LatestBlockNumber(ctx)
-logs, err   := c.FilterLogs(ctx, ethereum.FilterQuery{...})
-
-// Read-only contract backend used by bind.BoundContract.
-address := common.HexToAddress("0xabc...")
-code, err   := c.CodeAt(ctx, address, nil)
-result, err := c.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, nil)
-```
 
 ### `blockchain/store`
 
@@ -230,6 +224,23 @@ s := schema.MustCompile(rawSchemaJSON) // panics on bad schema — safe at init
 err := s.Validate(myData)              // returns descriptive error on failure
 ```
 
+### `abischema`
+
+Generates draft 2020-12 schemas from a go-ethereum ABI:
+
+```go
+events, err := abischema.Generate(&contractABI, abischema.EventType,
+	abischema.Options{Flavour: "myflavour"})
+calls, err := abischema.Generate(&contractABI, abischema.ExternalFunctionType,
+	abischema.Options{Flavour: "myflavour"})
+```
+
+`EventType` describes the decoded `Data` object of each event;
+`ExternalFunctionType` describes the params accepted by `Registry.Call` —
+either a positional array or an object keyed by ABI input name. Both return a
+`map[string]json.RawMessage` keyed by ABI name, which `Marshal` renders as one
+deterministic document.
+
 ### `blockchain/ingest`
 
 Poll-based indexer. Call `RunOnce` on a ticker; it fetches all new logs since
@@ -243,7 +254,7 @@ idx := ingest.New(ingest.Config{
     IndexerName:     "main",
     StartBlock:      18_000_000,
     BlockBatchSize:  2000,       // defaults to 2000 if zero
-}, plugin, chainClient, storeClient)
+}, plugin, client, storeClient)
 
 err := idx.RunOnce(ctx)
 ```
@@ -306,7 +317,7 @@ registry.Register(p)
 
 ### Contract calls
 
-`plugin.Call(method, params)` ABI-encodes any function in the GlintDough ABI by
+`plugin.EncodeCaller(method, params)` ABI-encodes any function in the GlintDough ABI by
 name, including `paused`, `exists`, `balanceOf`, `balanceOfBatch`,
 `collateralTokens`, `getToken`, `getTokenByAddress`, `uri` and `vouchers`.
 Arguments are matched against the ABI inputs, so no per-method Go handlers are
@@ -320,9 +331,11 @@ owned by the registry.
 1. Create `pkg/<name>/` — never import `glintdough` or any sibling.
 2. Keep all state on the plugin struct (ABI, schemas, lookup maps) and guard it
    with an `RWMutex`; avoid package-level mutable variables and `init()`.
-3. Implement `blockchain.Plugin` (all 12 methods, including `Address` and `Call`).
-4. Embed JSON Schemas for every event's `DataSchema` and each entity's
-   `StateSchema`, loading them into the struct in `New`.
+3. Implement `blockchain.Plugin` (all 13 methods, including `Address`,
+   `EncodeCaller` and `FunctionSchema`).
+4. Generate each event's `DataSchema` from the ABI with `pkg/abischema` and
+   store it on the plugin in `New`. Derived entity types have no ABI-defined
+   schema, so only their names and descriptions are published.
 5. Register the plugin from `server` with `registry.Register(p)`, after setting
    its deployed address and constructing `registry := blockchain.NewRegistry(client)`.
 6. Call `store.SeedFlavour(ctx, plugin)` at application startup to idempotently
@@ -336,7 +349,7 @@ owned by the registry.
 - `context.Context` is the first argument of every method that may block.
 - `log/slog` for structured logging — no `fmt.Println` or `log.Printf`.
 - Sentinel errors only — no ad-hoc `errors.New` outside `errors.go`.
-- No raw SQL outside `internal/db/queries` (schema DDL lives in `internal/db/schema`). No `ethclient` outside `blockchain/chain`.
+- No raw SQL outside `internal/db/queries` (schema DDL lives in `internal/db/schema`). EVM RPC calls go through `ethclient.Client` directly.
 - No `panic` outside `Register` (duplicate key) and parsing baked-in assets in
   `New`. Registration is explicit in `server`, never an `init()` side effect.
 

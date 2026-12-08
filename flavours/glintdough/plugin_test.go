@@ -20,8 +20,8 @@ func TestNewIsEncapsulated(t *testing.T) {
 	if reflect.ValueOf(first.schemas).Pointer() == reflect.ValueOf(second.schemas).Pointer() {
 		t.Fatal("plugins share schema state")
 	}
-	first.schemas["event_uri"] = nil
-	if second.schemaLocked("event_uri") == nil {
+	first.schemas["URI"] = nil
+	if second.schemaLocked("URI") == nil {
 		t.Fatal("modifying one plugin changed another")
 	}
 }
@@ -56,7 +56,7 @@ func TestConcurrentAccess(t *testing.T) {
 				_ = p.ABI()
 				_ = p.EventTypes()
 				_ = p.EntityTypes()
-				if _, err := p.Call("exists", []any{"gold-card"}); err != nil {
+				if _, err := p.EncodeCaller("exists", []any{"gold-card"}); err != nil {
 					t.Errorf("Call: %v", err)
 					return
 				}

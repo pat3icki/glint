@@ -51,7 +51,8 @@ func (testPlugin) DecodeEvent(context.Context, gethtypes.Log) (*blockchain.Decod
 func (testPlugin) Project(context.Context, *blockchain.DecodedEvent) ([]blockchain.EntityMutation, error) {
 	return nil, nil
 }
-func (testPlugin) Call(string, any) ([]byte, error) { return nil, nil }
+func (testPlugin) FunctionSchema(string) json.RawMessage    { return nil }
+func (testPlugin) EncodeCaller(string, any) ([]byte, error) { return nil, nil }
 
 func newTestStore(t *testing.T) (*Store, context.Context) {
 	t.Helper()
@@ -85,11 +86,6 @@ func seedContract(t *testing.T, s *Store, ctx context.Context, flavourID string)
 func TestStoreLifecycle(t *testing.T) {
 	s, ctx := newTestStore(t)
 
-	if err := s.WithTx(ctx, func(tx *Store) error {
-		return tx.SetActor(ctx, "test-suite")
-	}); err != nil {
-		t.Fatalf("SetActor: %v", err)
-	}
 	if err := s.SeedFlavour(ctx, testPlugin{}); err != nil {
 		t.Fatalf("SeedFlavour: %v", err)
 	}
@@ -99,17 +95,6 @@ func TestStoreLifecycle(t *testing.T) {
 		t.Fatalf("lookup flavour: %v", err)
 	}
 	contractID := seedContract(t, s, ctx, flavourID)
-
-	// Verify the audit trigger recorded the flavour CREATE with the actor.
-	var action, actor string
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT action, COALESCE(changed_by,'') FROM audit_logs WHERE table_name = 'blockchain_glint_flavours'`,
-	).Scan(&action, &actor); err != nil {
-		t.Fatalf("audit log: %v", err)
-	}
-	if action != "CREATE" || actor != "test-suite" {
-		t.Fatalf("audit log = (%q, %q), want (CREATE, test-suite)", action, actor)
-	}
 
 	event := &blockchain.DecodedEvent{
 		ContractID:     contractID,

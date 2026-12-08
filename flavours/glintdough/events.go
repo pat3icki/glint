@@ -5,8 +5,8 @@ package glintdough
 import "github.com/pat3icki/glint/pkg/blockchain"
 
 // eventTypes returns the full catalogue of events this plugin handles.
-// Each entry maps 1-to-1 with an ABI event; topic0 is computed from the
-// parsed ABI so it can never drift from the real contract.
+// Each entry maps 1-to-1 with an ABI event; topic0 and the Data schema are
+// both derived from the parsed ABI so they can never drift from the contract.
 func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 	return []blockchain.EventType{
 		{
@@ -14,7 +14,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "collateral_token",
 			Topic0:        p.topic0Locked("TokenAdded"),
 			ABIFragment:   p.abiFragmentLocked("TokenAdded"),
-			DataSchema:    p.schemaLocked("event_token_added"),
+			DataSchema:    p.schemaLocked("TokenAdded"),
 			SchemaVersion: 1,
 		},
 		{
@@ -22,7 +22,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "collateral_token",
 			Topic0:        p.topic0Locked("TokenStatusChanged"),
 			ABIFragment:   p.abiFragmentLocked("TokenStatusChanged"),
-			DataSchema:    p.schemaLocked("event_token_status_changed"),
+			DataSchema:    p.schemaLocked("TokenStatusChanged"),
 			SchemaVersion: 1,
 		},
 		{
@@ -30,7 +30,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "voucher",
 			Topic0:        p.topic0Locked("VoucherAdded"),
 			ABIFragment:   p.abiFragmentLocked("VoucherAdded"),
-			DataSchema:    p.schemaLocked("event_voucher_added"),
+			DataSchema:    p.schemaLocked("VoucherAdded"),
 			SchemaVersion: 1,
 		},
 		{
@@ -38,7 +38,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "voucher",
 			Topic0:        p.topic0Locked("VoucherToggled"),
 			ABIFragment:   p.abiFragmentLocked("VoucherToggled"),
-			DataSchema:    p.schemaLocked("event_voucher_toggled"),
+			DataSchema:    p.schemaLocked("VoucherToggled"),
 			SchemaVersion: 1,
 		},
 		{
@@ -46,7 +46,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "mint",
 			Topic0:        p.topic0Locked("VoucherMintedSingle"),
 			ABIFragment:   p.abiFragmentLocked("VoucherMintedSingle"),
-			DataSchema:    p.schemaLocked("event_voucher_minted_single"),
+			DataSchema:    p.schemaLocked("VoucherMintedSingle"),
 			SchemaVersion: 1,
 		},
 		{
@@ -54,7 +54,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "mint",
 			Topic0:        p.topic0Locked("VouchersMintedBatch"),
 			ABIFragment:   p.abiFragmentLocked("VouchersMintedBatch"),
-			DataSchema:    p.schemaLocked("event_vouchers_minted_batch"),
+			DataSchema:    p.schemaLocked("VouchersMintedBatch"),
 			SchemaVersion: 1,
 		},
 		{
@@ -62,7 +62,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "redeem",
 			Topic0:        p.topic0Locked("VoucherRedeemed"),
 			ABIFragment:   p.abiFragmentLocked("VoucherRedeemed"),
-			DataSchema:    p.schemaLocked("event_voucher_redeemed"),
+			DataSchema:    p.schemaLocked("VoucherRedeemed"),
 			SchemaVersion: 1,
 		},
 		{
@@ -70,7 +70,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "physical_card",
 			Topic0:        p.topic0Locked("PhysicalCardRegistered"),
 			ABIFragment:   p.abiFragmentLocked("PhysicalCardRegistered"),
-			DataSchema:    p.schemaLocked("event_physical_card_registered"),
+			DataSchema:    p.schemaLocked("PhysicalCardRegistered"),
 			SchemaVersion: 1,
 		},
 		{
@@ -78,7 +78,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "role",
 			Topic0:        p.topic0Locked("MinterRoleGranted"),
 			ABIFragment:   p.abiFragmentLocked("MinterRoleGranted"),
-			DataSchema:    p.schemaLocked("event_minter_role_granted"),
+			DataSchema:    p.schemaLocked("MinterRoleGranted"),
 			SchemaVersion: 1,
 		},
 		{
@@ -86,7 +86,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "config",
 			Topic0:        p.topic0Locked("FeesAddressUpdated"),
 			ABIFragment:   p.abiFragmentLocked("FeesAddressUpdated"),
-			DataSchema:    p.schemaLocked("event_fees_address_updated"),
+			DataSchema:    p.schemaLocked("FeesAddressUpdated"),
 			SchemaVersion: 1,
 		},
 		{
@@ -94,7 +94,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "transfer",
 			Topic0:        p.topic0Locked("TransferSingle"),
 			ABIFragment:   p.abiFragmentLocked("TransferSingle"),
-			DataSchema:    p.schemaLocked("event_transfer_single"),
+			DataSchema:    p.schemaLocked("TransferSingle"),
 			SchemaVersion: 1,
 		},
 		{
@@ -102,7 +102,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "transfer",
 			Topic0:        p.topic0Locked("TransferBatch"),
 			ABIFragment:   p.abiFragmentLocked("TransferBatch"),
-			DataSchema:    p.schemaLocked("event_transfer_batch"),
+			DataSchema:    p.schemaLocked("TransferBatch"),
 			SchemaVersion: 1,
 		},
 		{
@@ -110,7 +110,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "role",
 			Topic0:        p.topic0Locked("RoleGranted"),
 			ABIFragment:   p.abiFragmentLocked("RoleGranted"),
-			DataSchema:    p.schemaLocked("event_role_granted"),
+			DataSchema:    p.schemaLocked("RoleGranted"),
 			SchemaVersion: 1,
 		},
 		{
@@ -118,7 +118,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "role",
 			Topic0:        p.topic0Locked("RoleRevoked"),
 			ABIFragment:   p.abiFragmentLocked("RoleRevoked"),
-			DataSchema:    p.schemaLocked("event_role_revoked"),
+			DataSchema:    p.schemaLocked("RoleRevoked"),
 			SchemaVersion: 1,
 		},
 		{
@@ -126,7 +126,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "role",
 			Topic0:        p.topic0Locked("RoleAdminChanged"),
 			ABIFragment:   p.abiFragmentLocked("RoleAdminChanged"),
-			DataSchema:    p.schemaLocked("event_role_admin_changed"),
+			DataSchema:    p.schemaLocked("RoleAdminChanged"),
 			SchemaVersion: 1,
 		},
 		{
@@ -134,7 +134,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "status",
 			Topic0:        p.topic0Locked("Paused"),
 			ABIFragment:   p.abiFragmentLocked("Paused"),
-			DataSchema:    p.schemaLocked("event_paused"),
+			DataSchema:    p.schemaLocked("Paused"),
 			SchemaVersion: 1,
 		},
 		{
@@ -142,7 +142,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "status",
 			Topic0:        p.topic0Locked("Unpaused"),
 			ABIFragment:   p.abiFragmentLocked("Unpaused"),
-			DataSchema:    p.schemaLocked("event_unpaused"),
+			DataSchema:    p.schemaLocked("Unpaused"),
 			SchemaVersion: 1,
 		},
 		{
@@ -150,7 +150,7 @@ func (p *GlintDoughPlugin) eventTypesLocked() []blockchain.EventType {
 			Category:      "uri",
 			Topic0:        p.topic0Locked("URI"),
 			ABIFragment:   p.abiFragmentLocked("URI"),
-			DataSchema:    p.schemaLocked("event_uri"),
+			DataSchema:    p.schemaLocked("URI"),
 			SchemaVersion: 1,
 		},
 	}

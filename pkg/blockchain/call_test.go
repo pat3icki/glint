@@ -22,6 +22,8 @@ type callTestPlugin struct {
 	gotParams any
 	calldata  []byte
 	err       error
+
+	functionSchemas map[string]json.RawMessage
 }
 
 var _ Plugin = (*callTestPlugin)(nil)
@@ -41,7 +43,10 @@ func (callTestPlugin) Project(context.Context, *DecodedEvent) ([]EntityMutation,
 	return nil, nil
 }
 func (p *callTestPlugin) Address() common.Address { return p.address }
-func (p *callTestPlugin) Call(method string, params any) ([]byte, error) {
+func (p *callTestPlugin) FunctionSchema(method string) json.RawMessage {
+	return p.functionSchemas[method]
+}
+func (p *callTestPlugin) EncodeCaller(method string, params any) ([]byte, error) {
 	p.gotMethod = method
 	p.gotParams = params
 	if p.err != nil {
@@ -162,4 +167,110 @@ func TestRegistryCallErrors(t *testing.T) {
 			t.Errorf("error = %v, want wrapped rpc error", err)
 		}
 	})
+}
+
+const oneStringArgSchema = `{
+  "type": "array",
+  "prefixItems": [{"type": "string"}],
+  "minItems": 1,
+  "maxItems": 1
+}`
+
+func TestRegistryCallValidatesParamsAgainstFunctionSchema(t *testing.T) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	output := []byte{0xca, 0xfe}
+	p := &callTestPlugin{
+		address:         address,
+		calldata:        []byte{0xde, 0xad},
+		functionSchemas: map[string]json.RawMessage{"balanceOf": json.RawMessage(oneStringArgSchema)},
+	}
+	r := NewRegistry(&callTestBackend{out: output})
+	r.Register(p)
+
+	got, err := r.Call(context.Background(), "call-test", "balanceOf", []any{"7"})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if string(got) != string(output) {
+		t.Errorf("output = %x, want %x", got, output)
+	}
+	if p.gotMethod != "balanceOf" {
+		t.Errorf("method = %q, want balanceOf", p.gotMethod)
+	}
+
+	// Compilation is cached; a second call must still validate and execute.
+	if _, err := r.Call(context.Background(), "call-test", "balanceOf", json.RawMessage(`["8"]`)); err != nil {
+		t.Fatalf("second Call: %v", err)
+	}
+	if len(r.schemaCache) != 1 {
+		t.Errorf("schema cache has %d entries, want 1", len(r.schemaCache))
+	}
+}
+
+func TestRegistryCallRejectsParamsFailingFunctionSchema(t *testing.T) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	cases := []struct {
+		name   string
+		params any
+	}{
+		{"wrong type", []any{7}},
+		{"wrong count", []any{"7", "8"}},
+		{"missing argument", nil},
+		{"wrong shape", map[string]any{"arg0": "7"}},
+		{"malformed raw json", json.RawMessage(`[`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &callTestPlugin{
+				address:         address,
+				calldata:        []byte{0x01},
+				functionSchemas: map[string]json.RawMessage{"balanceOf": json.RawMessage(oneStringArgSchema)},
+			}
+			r := NewRegistry(&callTestBackend{out: []byte{0x01}})
+			r.Register(p)
+
+			_, err := r.Call(context.Background(), "call-test", "balanceOf", tc.params)
+			if !errors.Is(err, ErrInvalidCallArgs) {
+				t.Fatalf("Call error = %v, want ErrInvalidCallArgs", err)
+			}
+			if p.gotMethod != "" {
+				t.Errorf("plugin Call was invoked despite invalid params")
+			}
+		})
+	}
+}
+
+func TestRegistryCallNilParamsForZeroArgMethod(t *testing.T) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	p := &callTestPlugin{
+		address:  address,
+		calldata: []byte{0x01},
+		functionSchemas: map[string]json.RawMessage{
+			"paused": json.RawMessage(`{"type":"array","minItems":0,"maxItems":0}`),
+		},
+	}
+	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
+	r.Register(p)
+	if _, err := r.Call(context.Background(), "call-test", "paused", nil); err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+}
+
+func TestRegistryCallInvalidFunctionSchema(t *testing.T) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	p := &callTestPlugin{
+		address:         address,
+		calldata:        []byte{0x01},
+		functionSchemas: map[string]json.RawMessage{"paused": json.RawMessage(`{"type":`)},
+	}
+	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
+	r.Register(p)
+
+	_, err := r.Call(context.Background(), "call-test", "paused", nil)
+	if !errors.Is(err, ErrInvalidCallArgs) {
+		t.Fatalf("Call error = %v, want ErrInvalidCallArgs", err)
+	}
+	if p.gotMethod != "" {
+		t.Error("plugin Call was invoked despite invalid function schema")
+	}
 }

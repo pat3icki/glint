@@ -59,7 +59,7 @@ func TestCallPositionalArgs(t *testing.T) {
 	account := "0x0000000000000000000000000000000000000002"
 	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), big.NewInt(42))
 
-	got, err := p.Call("balanceOf", []any{account, "42"})
+	got, err := p.EncodeCaller("balanceOf", []any{account, "42"})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestCallNamedArgs(t *testing.T) {
 	p := newCallTestPlugin()
 	want := wantCallData(t, p, "exists", "gold-card")
 
-	got, err := p.Call("exists", map[string]any{"key": "gold-card"})
+	got, err := p.EncodeCaller("exists", map[string]any{"key": "gold-card"})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestCallRawJSONArgs(t *testing.T) {
 	p := newCallTestPlugin()
 	want := wantCallData(t, p, "exists", "gold-card")
 
-	got, err := p.Call("exists", json.RawMessage(`{"key":"gold-card"}`))
+	got, err := p.EncodeCaller("exists", json.RawMessage(`{"key":"gold-card"}`))
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestCallTypedParams(t *testing.T) {
 	account := common.HexToAddress("0x0000000000000000000000000000000000000002")
 	want := wantCallData(t, p, "balanceOf", account, big.NewInt(42))
 
-	got, err := p.Call("balanceOf", []any{account, big.NewInt(42)})
+	got, err := p.EncodeCaller("balanceOf", []any{account, big.NewInt(42)})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestCallNoArgs(t *testing.T) {
 	p := newCallTestPlugin()
 	want := wantCallData(t, p, "paused")
 
-	got, err := p.Call("paused", nil)
+	got, err := p.EncodeCaller("paused", nil)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestCallArrayArgs(t *testing.T) {
 	ids := []*big.Int{big.NewInt(1), big.NewInt(2)}
 	want := wantCallData(t, p, "balanceOfBatch", accounts, ids)
 
-	got, err := p.Call("balanceOfBatch", []any{
+	got, err := p.EncodeCaller("balanceOfBatch", []any{
 		[]string{
 			"0x0000000000000000000000000000000000000002",
 			"0x0000000000000000000000000000000000000003",
@@ -138,7 +138,7 @@ func TestCallFixedBytes(t *testing.T) {
 	role := "0x" + strings.Repeat("ab", 32)
 	want := wantCallData(t, p, "getRoleAdmin", common.HexToHash(role))
 
-	got, err := p.Call("getRoleAdmin", []any{role})
+	got, err := p.EncodeCaller("getRoleAdmin", []any{role})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestCallFixedBytes(t *testing.T) {
 
 func TestCallUnknownMethod(t *testing.T) {
 	p := newCallTestPlugin()
-	_, err := p.Call("verifyCardAuthenticity", nil)
+	_, err := p.EncodeCaller("verifyCardAuthenticity", nil)
 	if !errors.Is(err, blockchain.ErrUnknownMethod) {
 		t.Fatalf("error = %v, want ErrUnknownMethod", err)
 	}
@@ -170,7 +170,7 @@ func TestCallInvalidArgs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newCallTestPlugin()
-			_, err := p.Call(tc.method, tc.params)
+			_, err := p.EncodeCaller(tc.method, tc.params)
 			if !errors.Is(err, blockchain.ErrInvalidCallArgs) {
 				t.Fatalf("error = %v, want ErrInvalidCallArgs", err)
 			}

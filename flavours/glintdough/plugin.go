@@ -7,7 +7,6 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -18,11 +17,11 @@ import (
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
-// pluginFiles is the only package-level value. go:embed requires a package
-// scope destination; everything read from it is copied into each plugin
-// instance by New, so no mutable state is shared between instances.
+// pluginFiles holds the embedded config schema. go:embed requires a package
+// scope destination; the bytes are copied into each plugin instance by New,
+// so no mutable state is shared between instances.
 //
-//go:embed config_schema.json schemas
+//go:embed config_schema.json
 var pluginFiles embed.FS
 
 // GlintDoughPlugin is the Plugin implementation for the GlintDough contract
@@ -32,11 +31,12 @@ var pluginFiles embed.FS
 type GlintDoughPlugin struct {
 	mu sync.RWMutex
 
-	abi          abi.ABI
-	address      common.Address
-	topic0Map    map[string]string
-	configSchema json.RawMessage
-	schemas      map[string]json.RawMessage
+	abi             abi.ABI
+	address         common.Address
+	topic0Map       map[string]string
+	configSchema    json.RawMessage
+	schemas         map[string]json.RawMessage
+	functionSchemas map[string]json.RawMessage
 }
 
 // New returns a ready-to-use GlintDoughPlugin. Registration is deliberately
@@ -44,8 +44,9 @@ type GlintDoughPlugin struct {
 // has no side effects.
 func New() *GlintDoughPlugin {
 	p := &GlintDoughPlugin{
-		topic0Map: make(map[string]string),
-		schemas:   make(map[string]json.RawMessage),
+		topic0Map:       make(map[string]string),
+		schemas:         make(map[string]json.RawMessage),
+		functionSchemas: make(map[string]json.RawMessage),
 	}
 
 	parsed, err := bindings.GlintdoughMetaData.GetAbi()
@@ -59,17 +60,21 @@ func New() *GlintDoughPlugin {
 	}
 
 	p.configSchema = mustReadPluginFile("config_schema.json")
-	entries, err := pluginFiles.ReadDir("schemas")
+
+	eventSchemas, err := GenerateEventSchema(parsed)
 	if err != nil {
-		panic(fmt.Sprintf("glintdough: read embedded schemas: %v", err))
+		// The ABI is baked into the binary; a failure here is a build error.
+		panic(fmt.Sprintf("glintdough: generate event schemas: %v", err))
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		name := strings.TrimSuffix(entry.Name(), ".json")
-		p.schemas[name] = mustReadPluginFile("schemas/" + entry.Name())
+	for name, raw := range eventSchemas {
+		p.schemas[name] = raw
 	}
+
+	functionSchemas, err := GenerateExternalFunctionSchema(parsed)
+	if err != nil {
+		panic(fmt.Sprintf("glintdough: generate function schemas: %v", err))
+	}
+	p.functionSchemas = functionSchemas
 	return p
 }
 
@@ -91,7 +96,7 @@ func mustReadPluginFile(name string) json.RawMessage {
 }
 
 // FlavourKey implements blockchain.Plugin.
-func (p *GlintDoughPlugin) FlavourKey() string { return "glintdough" }
+func (p *GlintDoughPlugin) FlavourKey() string { return flavourKey }
 
 // DisplayName implements blockchain.Plugin.
 func (p *GlintDoughPlugin) DisplayName() string { return "GlintDough" }
@@ -125,6 +130,15 @@ func (p *GlintDoughPlugin) ABI() abi.ABI {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.abi
+}
+
+// FunctionSchema implements blockchain.Plugin. It returns a copy of the
+// call-parameter schema for method, or nil when the ABI has no external
+// function with that name.
+func (p *GlintDoughPlugin) FunctionSchema(method string) json.RawMessage {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return cloneRaw(p.functionSchemas[method])
 }
 
 // EventTypes implements blockchain.Plugin.
