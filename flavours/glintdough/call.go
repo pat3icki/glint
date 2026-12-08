@@ -32,11 +32,7 @@ func (p *GlintDoughPlugin) EncodeCaller(method string, params any) ([]byte, erro
 		return nil, fmt.Errorf("%w: %s", blockchain.ErrUnknownMethod, method)
 	}
 
-	raw, err := paramsJSON(method, params)
-	if err != nil {
-		return nil, err
-	}
-	values, err := decodeCallArgs(abiMethod, method, raw)
+	values, err := argsFromParams(abiMethod, method, params)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +44,26 @@ func (p *GlintDoughPlugin) EncodeCaller(method string, params any) ([]byte, erro
 	calldata := make([]byte, 0, len(abiMethod.ID)+len(input))
 	calldata = append(calldata, abiMethod.ID[:]...)
 	return append(calldata, input...), nil
+}
+
+// argsFromParams turns params into positional ABI values. Registry.Call hands
+// plugins params in canonical form (see blockchain.IsJSONNative): those are
+// converted directly with no JSON round trip. Anything else, such as typed Go
+// values from a direct EncodeCaller call, takes the JSON path as before.
+func argsFromParams(m abi.Method, methodName string, params any) ([]any, error) {
+	switch v := params.(type) {
+	case nil:
+		return argsFromGeneric(m, methodName, []any{})
+	case []any, map[string]any:
+		if blockchain.IsJSONNative(v) {
+			return argsFromGeneric(m, methodName, v)
+		}
+	}
+	raw, err := paramsJSON(methodName, params)
+	if err != nil {
+		return nil, err
+	}
+	return decodeCallArgs(m, methodName, raw)
 }
 
 // paramsJSON accepts either raw JSON or any Go value that can be marshalled
@@ -88,6 +104,12 @@ func decodeCallArgs(method abi.Method, methodName string, raw json.RawMessage) (
 		return nil, invalidArg(methodName, "json", fmt.Errorf("unexpected trailing data"))
 	}
 
+	return argsFromGeneric(method, methodName, parsed)
+}
+
+// argsFromGeneric converts a JSON-shaped value (positional []any or
+// map[string]any keyed by ABI input name) into abi.Arguments.Pack values.
+func argsFromGeneric(method abi.Method, methodName string, parsed any) ([]any, error) {
 	values := make([]any, len(method.Inputs))
 	switch v := parsed.(type) {
 	case []any:
@@ -264,6 +286,26 @@ func decimalToBigInt(raw any) (*big.Int, error) {
 		if v != nil {
 			return v, nil
 		}
+	case int:
+		return big.NewInt(int64(v)), nil
+	case int8:
+		return big.NewInt(int64(v)), nil
+	case int16:
+		return big.NewInt(int64(v)), nil
+	case int32:
+		return big.NewInt(int64(v)), nil
+	case int64:
+		return big.NewInt(v), nil
+	case uint:
+		return new(big.Int).SetUint64(uint64(v)), nil
+	case uint8:
+		return new(big.Int).SetUint64(uint64(v)), nil
+	case uint16:
+		return new(big.Int).SetUint64(uint64(v)), nil
+	case uint32:
+		return new(big.Int).SetUint64(uint64(v)), nil
+	case uint64:
+		return new(big.Int).SetUint64(v), nil
 	case float64:
 		if !math.IsInf(v, 0) && !math.IsNaN(v) && math.Trunc(v) == v {
 			n, accuracy := new(big.Float).SetFloat64(v).Int(nil)

@@ -177,3 +177,43 @@ func TestCallInvalidArgs(t *testing.T) {
 		})
 	}
 }
+
+// Canonical params (as produced by blockchain.Registry.Call) must encode to the
+// same calldata as every other accepted spelling of the same call.
+func TestCallCanonicalParamsMatchOtherForms(t *testing.T) {
+	p := newCallTestPlugin()
+	account := "0x0000000000000000000000000000000000000002"
+	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), big.NewInt(42))
+
+	forms := map[string]any{
+		"json.Number leaf": []any{account, json.Number("42")},
+		"int leaf":         []any{account, 42},
+		"uint64 leaf":      []any{account, uint64(42)},
+		"float64 leaf":     []any{account, float64(42)},
+		"hex string leaf":  []any{account, "0x2a"},
+		"raw json":         json.RawMessage(`["` + account + `", 42]`),
+		"typed (big.Int)":  []any{common.HexToAddress(account), big.NewInt(42)},
+	}
+	for name, params := range forms {
+		t.Run(name, func(t *testing.T) {
+			got, err := p.EncodeCaller("balanceOf", params)
+			if err != nil {
+				t.Fatalf("EncodeCaller: %v", err)
+			}
+			assertCalldata(t, got, want)
+		})
+	}
+}
+
+func TestCallCanonicalLargeUint256(t *testing.T) {
+	p := newCallTestPlugin()
+	account := "0x0000000000000000000000000000000000000002"
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), max)
+
+	got, err := p.EncodeCaller("balanceOf", []any{account, json.Number(max.String())})
+	if err != nil {
+		t.Fatalf("EncodeCaller: %v", err)
+	}
+	assertCalldata(t, got, want)
+}

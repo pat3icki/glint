@@ -17,7 +17,7 @@ import (
 // plugin's JSON Schema for method, asks it to encode the call, then executes
 // it through bind.BoundContract using the client owned by the registry. The
 // raw eth_call output is returned.
-func (r *Registry) Call(ctx context.Context, flavourKey, method string, params any) ([]byte, error) {
+func (r *Registry) Call(ctx context.Context, flavourKey, method string, params any) (out *Output, err error) {
 	p, err := r.Lookup(flavourKey)
 	if err != nil {
 		return nil, err
@@ -41,11 +41,17 @@ func (r *Registry) Call(ctx context.Context, flavourKey, method string, params a
 	}
 
 	contract := bind.NewBoundContract(address, p.ABI(), r.client, nil, nil)
-	output, err := contract.CallRaw(&bind.CallOpts{Context: ctx}, input)
+	outbytes, err := contract.CallRaw(&bind.CallOpts{Context: ctx}, input)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrCallFailed, method, err)
 	}
-	return output, nil
+	out = &Output{
+		Data: outbytes,
+		Aug:  p.ABI().Methods[method].Outputs,
+	}
+	out.DetectType()
+
+	return out, nil
 }
 
 // validateCallParams checks params against the plugin's generated schema for

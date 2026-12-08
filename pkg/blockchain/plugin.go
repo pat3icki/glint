@@ -77,6 +77,8 @@ type Plugin interface {
 	// It performs no network I/O: only the blockchain package executes calls.
 	// Implementations return [ErrUnknownMethod] or [ErrInvalidCallArgs].
 	EncodeCaller(method string, params any) (output []byte, err error)
+
+	EncodeTransact(method string, params any) ([]byte, error)
 }
 
 // Registry is the main framework object. It owns the Ethereum client used for

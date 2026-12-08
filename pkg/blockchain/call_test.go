@@ -274,3 +274,69 @@ func TestRegistryCallInvalidFunctionSchema(t *testing.T) {
 		t.Error("plugin Call was invoked despite invalid function schema")
 	}
 }
+
+// Registry.Call must hand the plugin the canonical form, and keep uint256
+// values exact through validation and encoding.
+func TestRegistryCallPassesCanonicalParams(t *testing.T) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+
+	p := &callTestPlugin{
+		address:  address,
+		calldata: []byte{0x01},
+		functionSchemas: map[string]json.RawMessage{
+			"f": json.RawMessage(`{"type":"array","prefixItems":[{"type":"integer"}],"minItems":1,"maxItems":1}`),
+		},
+	}
+	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
+	r.Register(p)
+
+	for name, params := range map[string]any{
+		"raw json": json.RawMessage(`[` + max.String() + `]`),
+		"big.Int":  []any{max},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := r.Call(context.Background(), "call-test", "f", params); err != nil {
+				t.Fatalf("Call: %v", err)
+			}
+			got, ok := p.gotParams.([]any)
+			if !ok || len(got) != 1 {
+				t.Fatalf("plugin got %#v, want one-element []any", p.gotParams)
+			}
+			if n, ok := got[0].(json.Number); !ok || n.String() != max.String() {
+				t.Errorf("plugin got %#v, want json.Number(%s)", got[0], max)
+			}
+		})
+	}
+}
+
+// BenchmarkRegistryCall measures the params path (normalise, validate, encode)
+// against a stub backend, so network latency is excluded.
+func BenchmarkRegistryCall(b *testing.B) {
+	address := common.HexToAddress("0x00000000000000000000000000000000000000aa")
+	p := &callTestPlugin{
+		address:  address,
+		calldata: []byte{0x01},
+		functionSchemas: map[string]json.RawMessage{
+			"f": json.RawMessage(`{"type":"array","prefixItems":[{"type":"string"},{"type":"string"}],"minItems":2,"maxItems":2}`),
+		},
+	}
+	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
+	r.Register(p)
+
+	cases := map[string]any{
+		"native slice": []any{"0x0000000000000000000000000000000000000002", "42"},
+		"raw json":     json.RawMessage(`["0x0000000000000000000000000000000000000002","42"]`),
+		"typed slice":  []string{"0x0000000000000000000000000000000000000002", "42"},
+	}
+	for name, params := range cases {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				if _, err := r.Call(context.Background(), "call-test", "f", params); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

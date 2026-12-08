@@ -79,3 +79,15 @@ func (s *Schema) Validate(data any) error {
 	}
 	return nil
 }
+
+// ValidateNormalized validates a value that is already JSON-native (nil, bool,
+// string, json.Number, float64, Go integer kinds, []any, map[string]any). It
+// skips the marshal/unmarshal round trip that Validate performs, and so keeps
+// json.Number values exact. Callers must normalise first; see
+// blockchain.IsJSONNative.
+func (s *Schema) ValidateNormalized(v any) error {
+	if err := s.compiled.Validate(v); err != nil {
+		return fmt.Errorf("schema: validation failed: %s", strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	return nil
+}

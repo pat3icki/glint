@@ -4,7 +4,10 @@ package blockchain
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/ethereum/go-ethereum/accounts/abi"
 )
 
 // Op describes how an EntityMutation should be applied.
@@ -102,4 +105,72 @@ type EntityType struct {
 	StateSchema json.RawMessage
 	// SchemaVersion matches flavour_entity_types.schema_version.
 	SchemaVersion int
+}
+
+type OUTPUT_TYPE uint
+
+const (
+	OUTPUT_TYPE_TUPLE OUTPUT_TYPE = iota + 1
+	OUTPUT_TYPE_MAP
+)
+
+var ErrNotMap = errors.New("output has unnamed or duplicate names, use Slice()")
+
+type Output struct {
+	type_t OUTPUT_TYPE
+	Data   []byte
+	Aug    abi.Arguments
+}
+
+// detectType: MAP only if every output has a unique, non-empty name
+func detectType(Aug abi.Arguments) OUTPUT_TYPE {
+	if len(Aug) == 0 {
+		return OUTPUT_TYPE_TUPLE
+	}
+	seen := make(map[string]struct{}, len(Aug))
+	for _, o := range Aug {
+		if o.Name == "" {
+			return OUTPUT_TYPE_TUPLE
+		}
+		if _, dup := seen[o.Name]; dup {
+			return OUTPUT_TYPE_TUPLE
+		}
+		seen[o.Name] = struct{}{}
+	}
+	return OUTPUT_TYPE_MAP
+}
+
+func (o *Output) DetectType() {
+	o.type_t = detectType(o.Aug)
+}
+
+func (o *Output) Decode() (any, error) {
+	switch o.type_t {
+	case OUTPUT_TYPE_MAP:
+		m := make(map[string]interface{})
+		if err := o.Aug.UnpackIntoMap(m, o.Data); err != nil {
+			return nil, err
+		}
+		return m, nil
+	default: // OUTPUT_TYPE_TUPLE
+		return o.Aug.Unpack(o.Data)
+	}
+}
+
+// Slice returns the decoded values in ABI order. Works for any output.
+func (o *Output) Slice() ([]any, error) {
+	return o.Aug.Unpack(o.Data)
+}
+
+// Map returns the decoded values keyed by output name.
+// Returns ErrNotMap if any output is unnamed or names are duplicated.
+func (o *Output) Map() (map[string]interface{}, error) {
+	if o.type_t != OUTPUT_TYPE_MAP {
+		return nil, ErrNotMap
+	}
+	m := make(map[string]interface{}, len(o.Aug))
+	if err := o.Aug.UnpackIntoMap(m, o.Data); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
