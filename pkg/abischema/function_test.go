@@ -26,7 +26,7 @@ const callABI = `[
 ]`
 
 func TestGenerateExternalFunctions(t *testing.T) {
-	schemas, err := Generate(mustABI(t, callABI), ExternalFunctionType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{Flavour: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestGenerateExternalFunctions(t *testing.T) {
 }
 
 func TestExternalFunctionSchemaValidatesCallParams(t *testing.T) {
-	schemas, err := Generate(mustABI(t, callABI), ExternalFunctionType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{Flavour: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestExternalFunctionOverridesAndValidation(t *testing.T) {
 			return nil
 		},
 	}
-	schemas, err := Generate(mustABI(t, callABI), ExternalFunctionType, opts)
+	schemas, err := Generate(mustABI(t, callABI), MethodType, opts)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestExternalFunctionUnnamedInputsUsePositionalForm(t *testing.T) {
 	a := mustABI(t, `[{"type":"function","name":"f","stateMutability":"view","inputs":[
 	  {"type":"uint256"},{"name":"x","type":"address"}
 	],"outputs":[]}]`)
-	schemas, err := Generate(a, ExternalFunctionType, Options{Flavour: "demo"})
+	schemas, err := Generate(a, MethodType, Options{Flavour: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestGenerateExternalFunctionErrors(t *testing.T) {
 		{
 			name: "no functions",
 			a:    &abi.ABI{Methods: map[string]abi.Method{}},
-			kind: ExternalFunctionType,
+			kind: MethodType,
 			want: "contains no functions",
 		},
 		{
@@ -193,7 +193,7 @@ func TestGenerateExternalFunctionErrors(t *testing.T) {
 				"Foo":  abi.NewMethod("Foo", "Foo", abi.Function, "view", true, false, nil, nil),
 				"Foo0": abi.NewMethod("Foo0", "Foo", abi.Function, "view", true, false, nil, nil),
 			}},
-			kind: ExternalFunctionType,
+			kind: MethodType,
 			want: "overloaded functions are not supported",
 		},
 	}

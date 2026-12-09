@@ -17,7 +17,9 @@ import (
 
 const schemaURI = "https://json-schema.org/draft/2020-12/schema"
 
-// Type selects which part of an ABI Generate turns into schemas.
+// Type selects which part of an ABI Generate turns into schemas. The three
+// values mirror the three ABI members go-ethereum exposes as abi.ABI.Events,
+// abi.ABI.Methods and abi.ABI.Errors.
 type Type uint8
 
 const (
@@ -25,14 +27,34 @@ const (
 	// object of a log that arrived from the chain.
 	EventType Type = iota
 
-	// ExternalFunctionType generates one schema per ABI method, describing the
-	// params accepted by Registry.Call: either a positional array or an object
-	// keyed by ABI input name.
-	ExternalFunctionType
+	// MethodType generates one schema per ABI method, describing the params
+	// accepted by Registry.Call: either a positional array or an object keyed
+	// by ABI input name. (The JSON ABI calls these members "function"; the
+	// generated $id keeps that segment.)
+	MethodType
+
+	// ErrorType generates one schema per custom error, describing the decoded
+	// arguments of revert data: an object keyed by ABI input name. The
+	// built-in Error(string) and Panic(uint256) reverts are not part of a
+	// contract ABI and are not covered.
+	ErrorType
 )
 
-// Generate builds one JSON Schema per event or external function, keyed by its
-// ABI name. Each value is compact JSON with sorted keys.
+// subject is the noun used in error messages and schema titles.
+func (t Type) subject() string {
+	switch t {
+	case EventType:
+		return "event"
+	case MethodType:
+		return "function"
+	case ErrorType:
+		return "error"
+	}
+	return "unknown"
+}
+
+// Generate builds one JSON Schema per event, method or error, keyed by its ABI
+// name. Each value is compact JSON with sorted keys.
 func Generate(a *abi.ABI, kind Type, opts Options) (map[string]json.RawMessage, error) {
 	if a == nil {
 		return nil, errors.New("abischema: nil ABI")
@@ -45,66 +67,23 @@ func Generate(a *abi.ABI, kind Type, opts Options) (map[string]json.RawMessage, 
 		return nil, fmt.Errorf("abischema: invalid SchemaVersion %d (must be >= 0; 0 defaults to 1)", opts.SchemaVersion)
 	}
 
-	var names []string
-	switch kind {
-	case EventType:
-		if len(a.Events) == 0 {
-			return nil, errors.New("abischema: ABI contains no events")
-		}
-		names = make([]string, 0, len(a.Events))
-		for name := range a.Events {
-			names = append(names, name)
-		}
-	case ExternalFunctionType:
-		if len(a.Methods) == 0 {
-			return nil, errors.New("abischema: ABI contains no functions")
-		}
-		names = make([]string, 0, len(a.Methods))
-		for name := range a.Methods {
-			names = append(names, name)
-		}
-	default:
-		return nil, fmt.Errorf("abischema: unknown schema type %d", kind)
+	names, err := abiNames(a, kind)
+	if err != nil {
+		return nil, err
 	}
 	sort.Strings(names)
 
-	subject := "event"
-	if kind == ExternalFunctionType {
-		subject = "function"
-	}
-
+	subject := kind.subject()
 	docs := make(map[string]map[string]any, len(names))
 	idOwner := make(map[string]string, len(names))
 
 	for _, name := range names {
-		var (
-			doc map[string]any
-			err error
-		)
-		switch kind {
-		case EventType:
-			ev := a.Events[name]
-			// abi.JSON renames overloads (Name, Name0, ...) and keeps the
-			// original name in RawName.
-			if ev.RawName != "" && ev.RawName != name {
-				return nil, fmt.Errorf("abischema: event %q is an overload of %q; overloaded events are not supported", name, ev.RawName)
-			}
-			if ev.Anonymous {
-				if opts.SkipAnonymous {
-					continue
-				}
-				return nil, fmt.Errorf("abischema: event %q is anonymous and cannot be matched by topic0 (set SkipAnonymous to skip)", name)
-			}
-			doc, err = eventSchema(flavour, name, ev)
-		case ExternalFunctionType:
-			m := a.Methods[name]
-			if m.RawName != "" && m.RawName != name {
-				return nil, fmt.Errorf("abischema: function %q is an overload of %q; overloaded functions are not supported", name, m.RawName)
-			}
-			doc, err = functionSchema(flavour, name, m)
-		}
+		doc, skip, err := buildSchema(a, kind, flavour, name, opts)
 		if err != nil {
 			return nil, fmt.Errorf("abischema: %s %q: %w", subject, name, err)
+		}
+		if skip {
+			continue
 		}
 
 		id := doc["$id"].(string)
@@ -122,7 +101,7 @@ func Generate(a *abi.ABI, kind Type, opts Options) (map[string]json.RawMessage, 
 
 	// Apply overrides before checking and validating, so hooks observe the
 	// exact schemas that will be returned.
-	if err := applyOverrides(docs, opts.Overrides); err != nil {
+	if err := applyOverrides(docs, kind.subject(), opts.Overrides); err != nil {
 		return nil, err
 	}
 
@@ -147,6 +126,89 @@ func Generate(a *abi.ABI, kind Type, opts Options) (map[string]json.RawMessage, 
 		out[name] = raw
 	}
 	return out, nil
+}
+
+// abiNames returns the unsorted names of the ABI members that kind selects.
+// A kind whose member set is empty is an error, so a flavour never silently
+// generates nothing.
+func abiNames(a *abi.ABI, kind Type) ([]string, error) {
+	switch kind {
+	case EventType:
+		if len(a.Events) == 0 {
+			return nil, errors.New("abischema: ABI contains no events")
+		}
+		return mapKeys(a.Events), nil
+	case MethodType:
+		if len(a.Methods) == 0 {
+			return nil, errors.New("abischema: ABI contains no functions")
+		}
+		return mapKeys(a.Methods), nil
+	case ErrorType:
+		if len(a.Errors) == 0 {
+			return nil, errors.New("abischema: ABI contains no errors")
+		}
+		return mapKeys(a.Errors), nil
+	}
+	return nil, fmt.Errorf("abischema: unknown schema type %d", kind)
+}
+
+func mapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// buildSchema produces the schema document for one ABI member. skip is true
+// when the member is deliberately left out (anonymous events with
+// SkipAnonymous).
+func buildSchema(a *abi.ABI, kind Type, flavour, name string, opts Options) (doc map[string]any, skip bool, err error) {
+	switch kind {
+	case EventType:
+		ev := a.Events[name]
+		// abi.JSON renames overloads (Name, Name0, ...) and keeps the
+		// original name in RawName.
+		if ev.RawName != "" && ev.RawName != name {
+			return nil, false, fmt.Errorf("event is an overload of %q; overloaded events are not supported", ev.RawName)
+		}
+		if ev.Anonymous {
+			if opts.SkipAnonymous {
+				return nil, true, nil
+			}
+			return nil, false, errors.New("event is anonymous and cannot be matched by topic0 (set SkipAnonymous to skip)")
+		}
+		doc, err = eventSchema(flavour, name, ev)
+	case MethodType:
+		m := a.Methods[name]
+		if m.RawName != "" && m.RawName != name {
+			return nil, false, fmt.Errorf("function is an overload of %q; overloaded functions are not supported", m.RawName)
+		}
+		doc, err = functionSchema(flavour, name, m)
+	case ErrorType:
+		// Solidity does not allow overloaded errors and abi.JSON does not
+		// rename them, so there is no RawName to check.
+		doc, err = errorSchema(flavour, name, a.Errors[name])
+	}
+	return doc, false, err
+}
+
+// errorSchema describes the decoded arguments of a custom error as an object
+// keyed by ABI input name, the same shape as an event's Data object.
+func errorSchema(flavour, name string, e abi.Error) (map[string]any, error) {
+	props, required, err := inputProperties(e.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"$schema":              schemaURI,
+		"$id":                  flavour + "/error/" + snakeCase(name),
+		"title":                name + " error data",
+		"type":                 "object",
+		"required":             required,
+		"additionalProperties": false,
+		"properties":           props,
+	}, nil
 }
 
 func eventSchema(flavour, name string, ev abi.Event) (map[string]any, error) {
@@ -249,7 +311,7 @@ func inputProperties(inputs abi.Arguments) (map[string]any, []string, error) {
 	return props, required, nil
 }
 
-func applyOverrides(docs map[string]map[string]any, overrides map[string]EventOverride) error {
+func applyOverrides(docs map[string]map[string]any, subject string, overrides map[string]EventOverride) error {
 	names := make([]string, 0, len(overrides))
 	for name := range overrides {
 		names = append(names, name)
@@ -260,7 +322,7 @@ func applyOverrides(docs map[string]map[string]any, overrides map[string]EventOv
 		ov := overrides[name]
 		doc, ok := docs[name]
 		if !ok {
-			return fmt.Errorf("abischema: override for unknown event %q", name)
+			return fmt.Errorf("abischema: override for unknown %s %q", subject, name)
 		}
 		if ov.Title != "" {
 			doc["title"] = ov.Title
@@ -282,7 +344,7 @@ func applyOverrides(docs map[string]map[string]any, overrides map[string]EventOv
 		for _, p := range propNames {
 			prop, ok := props[p].(map[string]any)
 			if !ok {
-				return fmt.Errorf("abischema: override for unknown property %q of event %q", p, name)
+				return fmt.Errorf("abischema: override for unknown property %q of %s %q", p, subject, name)
 			}
 			prop["description"] = ov.Properties[p]
 		}

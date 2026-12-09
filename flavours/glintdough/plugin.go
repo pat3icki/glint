@@ -70,7 +70,7 @@ func New() *GlintDoughPlugin {
 		p.schemas[name] = raw
 	}
 
-	functionSchemas, err := GenerateExternalFunctionSchema(parsed)
+	functionSchemas, err := GenerateMethodSchema(parsed)
 	if err != nil {
 		panic(fmt.Sprintf("glintdough: generate function schemas: %v", err))
 	}

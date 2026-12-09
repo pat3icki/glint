@@ -53,13 +53,13 @@ func TestGenerateEventSchema(t *testing.T) {
 	}
 }
 
-func TestGenerateExternalFunctionSchema(t *testing.T) {
+func TestGenerateMethodSchema(t *testing.T) {
 	p := New()
 	a := p.ABI()
 
-	generated, err := GenerateExternalFunctionSchema(&a)
+	generated, err := GenerateMethodSchema(&a)
 	if err != nil {
-		t.Fatalf("GenerateExternalFunctionSchema: %v", err)
+		t.Fatalf("GenerateMethodSchema: %v", err)
 	}
 	if len(generated) != len(a.Methods) {
 		t.Errorf("generated %d schemas, ABI has %d functions", len(generated), len(a.Methods))

@@ -116,11 +116,20 @@ func GenerateEventSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 	})
 }
 
-// GenerateExternalFunctionSchema builds the call-parameter schemas for every
-// external function in a and returns them keyed by ABI method name. These
-// describe the params accepted by blockchain.Registry.Call.
-func GenerateExternalFunctionSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
-	return abischema.Generate(a, abischema.ExternalFunctionType, abischema.Options{
+// GenerateMethodSchema builds the call-parameter schemas for every method in a
+// and returns them keyed by ABI method name. These describe the params
+// accepted by blockchain.Registry.Call.
+func GenerateMethodSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
+	return abischema.Generate(a, abischema.MethodType, abischema.Options{
+		Flavour:       flavourKey,
+		SchemaVersion: 1,
+	})
+}
+
+// GenerateErrorSchema builds the decoded-argument schemas for every custom
+// error in a and returns them keyed by ABI error name.
+func GenerateErrorSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
+	return abischema.Generate(a, abischema.ErrorType, abischema.Options{
 		Flavour:       flavourKey,
 		SchemaVersion: 1,
 	})
