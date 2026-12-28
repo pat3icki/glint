@@ -5,10 +5,10 @@
 //
 // Pipeline per log (in order):
 //  1. Decode  — plugin.DecodeEvent; poisoned logs are logged and skipped.
-//  2. Insert  — store.InsertEvent (idempotent); already-ingested logs are skipped.
-//  3. Project — plugin.Project → []EntityMutation.
-//  4. Apply   — store.UpsertEntity for each mutation, in the same transaction.
-//  5. Advance — store.AdvanceCursor after the batch commits.
+//  2. Project — plugin.Project → []EntityMutation.
+//  3. Save    — store.SaveEvent atomically inserts the event and applies
+//     entity mutations; already-ingested logs are skipped.
+//  4. Advance — store.AdvanceCursor after the batch commits.
 package ingest
 
 import (
@@ -25,8 +25,19 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
-	"github.com/pat3icki/glint/pkg/blockchain/store"
 )
+
+// Store is the persistence boundary used by Indexer. storage.IngestService implements it.
+type Store interface {
+	GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error)
+	AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error
+	SaveEvent(ctx context.Context, event *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
+}
+
+type rpcClient interface {
+	HeaderByNumber(ctx context.Context, number *big.Int) (*ethtypes.Header, error)
+	FilterLogs(ctx context.Context, q ethereum.FilterQuery) ([]ethtypes.Log, error)
+}
 
 // Config holds per-run configuration for the indexer.
 type Config struct {
@@ -49,12 +60,16 @@ type Config struct {
 type Indexer struct {
 	cfg    Config
 	plugin blockchain.Plugin
-	client *ethclient.Client
-	store  *store.Store
+	client rpcClient
+	store  Store
 }
 
 // New creates a new Indexer backed by the given Ethereum client.
-func New(cfg Config, p blockchain.Plugin, c *ethclient.Client, s *store.Store) *Indexer {
+func New(cfg Config, p blockchain.Plugin, c *ethclient.Client, s Store) *Indexer {
+	return newIndexer(cfg, p, c, s)
+}
+
+func newIndexer(cfg Config, p blockchain.Plugin, c rpcClient, s Store) *Indexer {
 	if cfg.BlockBatchSize == 0 {
 		cfg.BlockBatchSize = 2000
 	}
@@ -116,13 +131,16 @@ func (idx *Indexer) RunOnce(ctx context.Context) error {
 			return err
 		}
 
-		// Advance cursor to end of this batch.
-		batchBlockHash := ""
-		if len(logs) > 0 {
-			last := logs[len(logs)-1]
-			batchBlockHash = last.BlockHash.Hex()
+		// Advance cursor to the end of this batch, recording the hash of the
+		// end block rather than the last log's block (which may be earlier).
+		endHeader := header
+		if toBlock != latestBlock {
+			endHeader, err = idx.client.HeaderByNumber(ctx, big.NewInt(toBlock))
+			if err != nil {
+				return fmt.Errorf("ingest: HeaderByNumber %d: %w", toBlock, err)
+			}
 		}
-		if err := idx.store.AdvanceCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName, toBlock, batchBlockHash); err != nil {
+		if err := idx.store.AdvanceCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName, toBlock, endHeader.Hash().Hex()); err != nil {
 			return fmt.Errorf("ingest: AdvanceCursor: %w", err)
 		}
 
@@ -154,36 +172,20 @@ func (idx *Indexer) processLogs(ctx context.Context, logs []ethtypes.Log) error 
 		event.ContractID = idx.cfg.ContractID
 		event.FlavourID = idx.cfg.FlavourID
 
-		// Steps 2–4 run inside a single transaction per event.
-		if err := idx.store.WithTx(ctx, func(tx *store.Store) error {
-			// Step 2: Insert event (idempotent).
-			eventID, err := tx.InsertEvent(ctx, event)
-			if err != nil {
-				if errors.Is(err, blockchain.ErrEventAlreadyIngested) {
-					lg.Debug("ingest: event already ingested, skipping")
-					return nil
-				}
-				return fmt.Errorf("InsertEvent: %w", err)
-			}
+		// Step 2: Project decoded event into entity mutations.
+		mutations, err := idx.plugin.Project(ctx, event)
+		if err != nil {
+			return fmt.Errorf("ingest: process log tx_hash=%s log_index=%d: Project: %w",
+				log.TxHash.Hex(), log.Index, err)
+		}
 
-			// Step 3: Project.
-			mutations, err := idx.plugin.Project(ctx, event)
-			if err != nil {
-				return fmt.Errorf("Project: %w", err)
+		// Steps 3–4 run atomically inside storage.SaveEvent.
+		if _, err := idx.store.SaveEvent(ctx, event, mutations); err != nil {
+			if errors.Is(err, blockchain.ErrEventAlreadyIngested) {
+				lg.Debug("ingest: event already ingested, skipping")
+				continue
 			}
-
-			// Step 4: Apply mutations.
-			for j := range mutations {
-				m := &mutations[j]
-				m.LastEventID = eventID
-				m.LastBlock = event.BlockNumber
-				if err := tx.UpsertEntity(ctx, m); err != nil {
-					return fmt.Errorf("UpsertEntity %s/%s: %w", m.EntityType, m.EntityKey, err)
-				}
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("ingest: process log tx_hash=%s log_index=%d: %w",
+			return fmt.Errorf("ingest: process log tx_hash=%s log_index=%d: SaveEvent: %w",
 				log.TxHash.Hex(), log.Index, err)
 		}
 	}

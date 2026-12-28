@@ -7,12 +7,14 @@ package queries
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const deleteEntity = `-- name: DeleteEntity :exec
-DELETE FROM blockchain_contract_entities
-WHERE contract_id = ? AND entity_type = ? AND entity_key = ?
+DELETE FROM blockchain.contract_entities
+WHERE contract_id = $1 AND entity_type = $2 AND entity_key = $3
 `
 
 type DeleteEntityParams struct {
@@ -22,15 +24,17 @@ type DeleteEntityParams struct {
 }
 
 func (q *Queries) DeleteEntity(ctx context.Context, arg DeleteEntityParams) error {
-	_, err := q.db.ExecContext(ctx, deleteEntity, arg.ContractID, arg.EntityType, arg.EntityKey)
+	_, err := q.db.Exec(ctx, deleteEntity, arg.ContractID, arg.EntityType, arg.EntityKey)
 	return err
 }
 
 const getEntity = `-- name: GetEntity :one
 SELECT contract_id, flavour_id, entity_type, entity_key, state,
-       schema_version, COALESCE(last_event_id, 0), COALESCE(last_block, 0)
-FROM blockchain_contract_entities
-WHERE contract_id = ? AND entity_type = ? AND entity_key = ?
+       schema_version,
+       COALESCE(last_event_id, 0) AS last_event_id,
+       COALESCE(last_block, 0) AS last_block
+FROM blockchain.contract_entities
+WHERE contract_id = $1 AND entity_type = $2 AND entity_key = $3
 `
 
 type GetEntityParams struct {
@@ -44,14 +48,14 @@ type GetEntityRow struct {
 	FlavourID     string
 	EntityType    string
 	EntityKey     string
-	State         string
-	SchemaVersion int64
+	State         json.RawMessage
+	SchemaVersion int32
 	LastEventID   int64
 	LastBlock     int64
 }
 
 func (q *Queries) GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error) {
-	row := q.db.QueryRowContext(ctx, getEntity, arg.ContractID, arg.EntityType, arg.EntityKey)
+	row := q.db.QueryRow(ctx, getEntity, arg.ContractID, arg.EntityType, arg.EntityKey)
 	var i GetEntityRow
 	err := row.Scan(
 		&i.ContractID,
@@ -67,15 +71,15 @@ func (q *Queries) GetEntity(ctx context.Context, arg GetEntityParams) (GetEntity
 }
 
 const upsertEntity = `-- name: UpsertEntity :exec
-INSERT INTO blockchain_contract_entities
+INSERT INTO blockchain.contract_entities
     (contract_id, flavour_id, entity_type, entity_key, state,
      schema_version, last_event_id, last_block)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (contract_id, entity_type, entity_key) DO UPDATE SET
-    state          = excluded.state,
-    schema_version = excluded.schema_version,
-    last_event_id  = excluded.last_event_id,
-    last_block     = excluded.last_block
+    state          = EXCLUDED.state,
+    schema_version = EXCLUDED.schema_version,
+    last_event_id  = EXCLUDED.last_event_id,
+    last_block     = EXCLUDED.last_block
 `
 
 type UpsertEntityParams struct {
@@ -83,14 +87,14 @@ type UpsertEntityParams struct {
 	FlavourID     string
 	EntityType    string
 	EntityKey     string
-	State         string
-	SchemaVersion int64
-	LastEventID   sql.NullInt64
-	LastBlock     sql.NullInt64
+	State         json.RawMessage
+	SchemaVersion int32
+	LastEventID   pgtype.Int8
+	LastBlock     pgtype.Int8
 }
 
 func (q *Queries) UpsertEntity(ctx context.Context, arg UpsertEntityParams) error {
-	_, err := q.db.ExecContext(ctx, upsertEntity,
+	_, err := q.db.Exec(ctx, upsertEntity,
 		arg.ContractID,
 		arg.FlavourID,
 		arg.EntityType,

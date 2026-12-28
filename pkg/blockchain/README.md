@@ -1,7 +1,7 @@
 # `blockchain` — Plugin-based EVM contract indexer
 
 A framework for deterministically indexing EVM smart-contract events into
-SQLite, built around a plugin interface that isolates each contract family
+PostgreSQL, built around a plugin interface that isolates each contract family
 into its own self-contained sub-package.
 
 `glintdough` is the reference implementation.
@@ -11,13 +11,19 @@ into its own self-contained sub-package.
 ## Package layout
 
 ```
-pkg/
-├── blockchain/            # Root framework — Plugin interface, Registry, shared types, sentinel errors
-│   ├── store/             # database/sql wrapper (the only authorised path to SQL)
-│   ├── schema/            # JSON Schema draft 2020-12 compiler/validator
-│   └── ingest/            # Ordered ingest pipeline (decode → insert → project → apply → advance)
-└── glintdough/            # GlintDough ERC-1155 plugin (reference implementation)
-    └── config_schema.json # Only embedded JSON file; event schemas come from the ABI
+.
+├── storage/               # Public Store API, pgx/PostgreSQL implementation, cache and sqlc queries
+│   ├── internal/queries/  # sqlc-generated low-level SQL layer (module-internal)
+│   ├── migrations/        # golang-migrate versioned PostgreSQL migrations
+│   └── docs/              # PostgreSQL schema technical note
+├── pkg/
+│   ├── blockchain/        # Root framework — Plugin interface, Registry, shared types, sentinel errors
+│   │   ├── schema/        # JSON Schema draft 2020-12 compiler/validator
+│   │   └── ingest/        # Ordered ingest pipeline (decode → project → save → advance)
+│   └── abischema/         # ABI → JSON Schema generator
+└── flavours/
+    └── glintdough/        # GlintDough ERC-1155 plugin (reference implementation)
+        └── config_schema.json
 ```
 
 EVM RPC access uses go-ethereum's `ethclient.Client` directly; there is no
@@ -28,12 +34,15 @@ chain wrapper package.
 | Package | May import | Must NOT import |
 |---|---|---|
 | `blockchain` | stdlib, go-ethereum types, leaf `schema` package | Any other sub-package |
-| `blockchain/store` | `blockchain`, `internal/db/queries`, `internal/db/schema`, `database/sql` | `ingest`, `schema`, sibling plugins |
 | `blockchain/schema` | stdlib, jsonschema/v6 | Any other framework package |
-| `blockchain/ingest` | `blockchain`, `ethclient`, `store` | Sibling plugins |
+| `blockchain/ingest` | `blockchain`, `ethclient` | `storage`, sibling plugins |
+| `storage` | `blockchain`, `storage/internal/queries`, pgx | `ingest`, `schema`, sibling plugins |
+| `storage/internal/queries` | stdlib, pgx (sqlc generated) | All application packages |
 | `glintdough` | `blockchain`, go-ethereum | Any sibling plugin |
 
-The root package only imports the leaf `schema` sub-package. Sub-packages never import siblings.
+The root package only imports the leaf `schema` sub-package. `ingest` defines its own
+consumer-owned `Store` interface; `storage.IngestService` satisfies it structurally. Sub-packages
+never import siblings.
 
 ---
 
@@ -131,22 +140,21 @@ submit state-changing transactions.
 
 ### Ingest pipeline
 
-For every EVM log, the `ingest.Indexer` executes these steps **in order**,
-each inside its own SQLite transaction:
+For every EVM log, the `ingest.Indexer` executes these steps **in order**:
 
 ```
 FilterLogs (batch)
   └── for each log (sorted by block, then log index):
         1. Decode   — plugin.DecodeEvent()        → *DecodedEvent
-        2. Insert   — store.InsertEvent()          → event ID  (idempotent)
-        3. Project  — plugin.Project()             → []EntityMutation
-        4. Apply    — store.UpsertEntity() × N     (same tx as step 2)
-        5. Advance  — store.AdvanceCursor()        (after batch commits)
+        2. Project  — plugin.Project()             → []EntityMutation
+        3. Save     — store.SaveEvent()             → event ID (event + entities in one tx)
+        4. Advance  — store.AdvanceCursor()         (after batch commits)
 ```
 
-Poisoned logs (decode errors) are logged via `slog` and skipped without
-failing the batch. Already-ingested logs (`ErrEventAlreadyIngested`) are
-silently skipped.
+`SaveEvent` is implemented by `storage.IngestService` (`store.Ingest`): it inserts the
+event idempotently and upserts all entity mutations in the same PostgreSQL transaction.
+Poisoned logs (decode errors) are logged via `slog` and skipped without failing the
+batch. Already-ingested logs (`ErrEventAlreadyIngested`) are silently skipped.
 
 ---
 
@@ -170,50 +178,72 @@ All errors are designed for use with `errors.Is`.
 
 ## Sub-packages
 
-### `blockchain/store`
+### `storage` (public Store API)
 
-Wraps `database/sql` with the pure-Go `modernc.org/sqlite` driver. The store
-applies the embedded SQLite schema on startup and routes every statement
-through the generated `internal/db/queries` package — no hand-written SQL
-lives in this package.
+Top-level `storage` package owns all PostgreSQL access through `pgx/v5` and the
+sqlc-generated `storage/internal/queries` package (hidden behind Go's `internal`
+boundary). `storage.New` returns a godo-style `*storage.Store` client with grouped
+service interfaces: `Flavour`, `Ingest`, `Events` and `Entities`, and exposes the
+low-level sqlc `Queries` querier. The client wraps a `pgxpool.Pool`,
+optional go-memdb-backed `MemoryStore` cache and mutex-guarded lifecycle state.
+`storage.New` opens the pool; `Store.Migrate` runs pending embedded PostgreSQL migrations
+with `golang-migrate` (safe to call on startup).
 
 ```go
-s, err := store.New(ctx, "file:glint.db")
+s, err := storage.New(ctx, storage.Config{
+    DSN:   os.Getenv("GLINT_DATABASE_URL"),
+    Cache: storage.NewMemoryStore(), // optional ABI schema cache
+})
+if err != nil { return err }
 defer s.Close()
 
-// Idempotent — safe to call at every startup.
-err = s.SeedFlavour(ctx, plugin)
+if err := s.Migrate(ctx); err != nil { return err }
 
-// Idempotent event insert.
-eventID, err := s.InsertEvent(ctx, decodedEvent)
+// Idempotent flavour registration (flavour, event types, entity types).
+err = s.Flavour.Register(ctx, plugin)
 
-// Entity projection.
-err = s.UpsertEntity(ctx, &mutation)
+// Atomic event + entity persistence used by ingest via s.Ingest.
+eventID, err := s.Ingest.SaveEvent(ctx, decodedEvent, mutations)
 
-// Cursor management.
-err = s.AdvanceCursor(ctx, contractID, indexerName, blockNum, blockHash)
-from, hash, err := s.GetCursor(ctx, contractID, indexerName)
+// Idempotent batch upsert + read-through cached reads for ABI schemas.
+err = s.Flavour.UpdateABISchemas(ctx, schemas)
+schema, err := s.Flavour.GetABISchema(ctx, storage.ABISchemaKey{
+    Flavour: "glintdough", Type: "event", Name: "VoucherMintedSingle",
+})
+
+// Cursor management used by ingest.
+err = s.Ingest.AdvanceCursor(ctx, contractID, indexerName, blockNum, blockHash)
+from, hash, err := s.Ingest.GetCursor(ctx, contractID, indexerName)
+
+// Direct event/entity queries.
+snapshot, err := s.Entity.GetEntity(ctx, ref)
 ```
 
-`store.WithTx` wraps a callback in a transaction and rolls back on any error.
+`s.WithTx` wraps a callback in a PostgreSQL transaction and rolls back on any error. The
+transaction-scoped `*Store` exposes the same grouped services and `Queries` bound to the
+transaction. Cache invalidations inside a transaction are deferred until the outer
+transaction commits. `Close` is idempotent and safe for concurrent callers. `Ping`
+verifies connectivity.
 
-### `internal/db` (schema and queries)
+### `storage/migrations` and `storage/internal/queries`
 
 | Path | Purpose |
 |---|---|
-| `internal/db/schema/sqlite.sql` | Idempotent SQLite DDL (embedded with `go:embed`) |
-| `internal/db/queries/*.sql` | Named SQL statements with sqlc annotations |
-| `internal/db/queries/*.sql.go` | Generated, type-safe Go query methods (`sqlc generate`) |
+| `storage/migrations/*.up.sql` | Versioned PostgreSQL migrations, applied by `golang-migrate` (embedded with `go:embed`) |
+| `storage/migrations/*.down.sql` | Matching rollback migrations |
+| `storage/internal/queries/*.sql` | Named SQL statements with sqlc annotations |
+| `storage/internal/queries/*.sql.go` | Generated, type-safe Go query methods (`sqlc generate`) |
 
-`sqlc.yaml` configures sqlc with the `sqlite` engine. Regenerate the query
-package after changing any `.sql` file:
+`sqlc.yaml` configures sqlc with the `postgresql` engine and `pgx/v5` output. It reads
+the up migrations as the schema source, so keep migration files and queries in sync.
+Regenerate the query package after changing any `.sql` file:
 
 ```sh
-sqlc generate
+make generate  # sqlc generate
 ```
 
-The PostgreSQL schema and the `pgx` driver have been removed; SQLite is the
-only supported database.
+PostgreSQL is the only supported database. The `blockchain` schema owns registry and
+chain data; `issuers` lives in `public`.
 
 ### `blockchain/schema`
 
@@ -338,8 +368,8 @@ owned by the registry.
    schema, so only their names and descriptions are published.
 5. Register the plugin from `server` with `registry.Register(p)`, after setting
    its deployed address and constructing `registry := blockchain.NewRegistry(client)`.
-6. Call `store.SeedFlavour(ctx, plugin)` at application startup to idempotently
-   write the plugin's metadata to the database.
+6. Call `store.Flavour.Register(ctx, plugin)` at application startup to
+   idempotently write the plugin's metadata to the database.
 
 ---
 
@@ -349,7 +379,7 @@ owned by the registry.
 - `context.Context` is the first argument of every method that may block.
 - `log/slog` for structured logging — no `fmt.Println` or `log.Printf`.
 - Sentinel errors only — no ad-hoc `errors.New` outside `errors.go`.
-- No raw SQL outside `internal/db/queries` (schema DDL lives in `internal/db/schema`). EVM RPC calls go through `ethclient.Client` directly.
+- No raw SQL outside `storage/internal/queries` (schema DDL lives in `storage/migrations`). All database access goes through `storage.Store`; EVM RPC calls go through `ethclient.Client` directly.
 - No `panic` outside `Register` (duplicate key) and parsing baked-in assets in
   `New`. Registration is explicit in `server`, never an `init()` side effect.
 

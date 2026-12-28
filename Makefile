@@ -1,6 +1,6 @@
 .PHONY: generate test vet
 
-# Regenerate the internal/db/queries Go package from the .sql query files.
+# Regenerate the sqlc Go package under storage/internal/queries from the .sql files.
 generate:
 	sqlc generate
 

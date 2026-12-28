@@ -46,6 +46,13 @@ func (p *GlintDoughPlugin) EncodeCaller(method string, params any) ([]byte, erro
 	return append(calldata, input...), nil
 }
 
+// EncodeTransact implements blockchain.Plugin. Transaction calldata uses the
+// same ABI encoding as a read call; signing and submission happen outside the
+// plugin.
+func (p *GlintDoughPlugin) EncodeTransact(method string, params any) ([]byte, error) {
+	return p.EncodeCaller(method, params)
+}
+
 // argsFromParams turns params into positional ABI values. Registry.Call hands
 // plugins params in canonical form (see blockchain.IsJSONNative): those are
 // converted directly with no JSON round trip. Anything else, such as typed Go

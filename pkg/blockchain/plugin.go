@@ -65,7 +65,7 @@ type Plugin interface {
 	DecodeEvent(ctx context.Context, log gethtypes.Log) (*DecodedEvent, error)
 
 	// Project maps a decoded event to zero or more entity mutations.
-	// Mutations are applied atomically within the same database transaction as InsertEvent.
+	// Mutations are applied atomically with the event by storage.Store.SaveEvent.
 	Project(ctx context.Context, event *DecodedEvent) ([]EntityMutation, error)
 
 	// FunctionSchema returns a draft 2020-12 JSON Schema for the params

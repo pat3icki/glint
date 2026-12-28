@@ -7,29 +7,37 @@ package queries
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const upsertEntityType = `-- name: UpsertEntityType :exec
-INSERT INTO blockchain_flavour_entity_types
+INSERT INTO blockchain.flavour_entity_types
     (flavour_id, entity_type, description, state_schema, schema_version)
-VALUES (?, ?, ?, ?, ?)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5
+)
 ON CONFLICT (flavour_id, entity_type) DO UPDATE SET
-    description    = excluded.description,
-    state_schema   = excluded.state_schema,
-    schema_version = excluded.schema_version
+    description    = EXCLUDED.description,
+    state_schema   = EXCLUDED.state_schema,
+    schema_version = EXCLUDED.schema_version
 `
 
 type UpsertEntityTypeParams struct {
 	FlavourID     string
 	EntityType    string
-	Description   sql.NullString
-	StateSchema   string
-	SchemaVersion int64
+	Description   pgtype.Text
+	StateSchema   json.RawMessage
+	SchemaVersion int32
 }
 
 func (q *Queries) UpsertEntityType(ctx context.Context, arg UpsertEntityTypeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertEntityType,
+	_, err := q.db.Exec(ctx, upsertEntityType,
 		arg.FlavourID,
 		arg.EntityType,
 		arg.Description,
@@ -40,29 +48,37 @@ func (q *Queries) UpsertEntityType(ctx context.Context, arg UpsertEntityTypePara
 }
 
 const upsertEventType = `-- name: UpsertEventType :exec
-INSERT INTO blockchain_flavour_event_types
+INSERT INTO blockchain.flavour_event_types
     (flavour_id, event_type, category, topic0, abi_fragment, data_schema, schema_version)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES (
+    $1,
+    $2,
+    $3,
+    NULLIF($4::text, '')::blockchain.evm_hash32,
+    NULLIF($5::text, '')::jsonb,
+    $6,
+    $7
+)
 ON CONFLICT (flavour_id, event_type) DO UPDATE SET
-    category       = excluded.category,
-    topic0         = excluded.topic0,
-    abi_fragment   = excluded.abi_fragment,
-    data_schema    = excluded.data_schema,
-    schema_version = excluded.schema_version
+    category       = EXCLUDED.category,
+    topic0         = EXCLUDED.topic0,
+    abi_fragment   = EXCLUDED.abi_fragment,
+    data_schema    = EXCLUDED.data_schema,
+    schema_version = EXCLUDED.schema_version
 `
 
 type UpsertEventTypeParams struct {
 	FlavourID     string
 	EventType     string
 	Category      string
-	Topic0        sql.NullString
-	AbiFragment   sql.NullString
-	DataSchema    string
-	SchemaVersion int64
+	Topic0        string
+	AbiFragment   string
+	DataSchema    json.RawMessage
+	SchemaVersion int32
 }
 
 func (q *Queries) UpsertEventType(ctx context.Context, arg UpsertEventTypeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertEventType,
+	_, err := q.db.Exec(ctx, upsertEventType,
 		arg.FlavourID,
 		arg.EventType,
 		arg.Category,
@@ -75,15 +91,23 @@ func (q *Queries) UpsertEventType(ctx context.Context, arg UpsertEventTypeParams
 }
 
 const upsertFlavour = `-- name: UpsertFlavour :one
-INSERT INTO blockchain_glint_flavours
+INSERT INTO blockchain.glint_flavours
     (id, flavour_key, display_name, description, abi, config_schema, schema_version)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7
+)
 ON CONFLICT (flavour_key) DO UPDATE SET
-    display_name   = excluded.display_name,
-    description    = excluded.description,
-    abi            = excluded.abi,
-    config_schema  = excluded.config_schema,
-    schema_version = excluded.schema_version
+    display_name   = EXCLUDED.display_name,
+    description    = EXCLUDED.description,
+    abi            = EXCLUDED.abi,
+    config_schema  = EXCLUDED.config_schema,
+    schema_version = EXCLUDED.schema_version
 RETURNING id
 `
 
@@ -91,14 +115,14 @@ type UpsertFlavourParams struct {
 	ID            string
 	FlavourKey    string
 	DisplayName   string
-	Description   sql.NullString
-	Abi           string
-	ConfigSchema  string
-	SchemaVersion int64
+	Description   pgtype.Text
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
 }
 
 func (q *Queries) UpsertFlavour(ctx context.Context, arg UpsertFlavourParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, upsertFlavour,
+	row := q.db.QueryRow(ctx, upsertFlavour,
 		arg.ID,
 		arg.FlavourKey,
 		arg.DisplayName,

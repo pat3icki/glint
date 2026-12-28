@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: MIT
+
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"strings"
+	"testing"
+
+	ethereum "github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	gethtypes "github.com/ethereum/go-ethereum/core/types"
+
+	"github.com/pat3icki/glint/pkg/blockchain"
+)
+
+type savedCall struct {
+	event     *blockchain.DecodedEvent
+	mutations []blockchain.EntityMutation
+}
+
+type cursorAdvance struct {
+	contractID  string
+	indexerName string
+	blockNumber int64
+	blockHash   string
+}
+
+type fakeStore struct {
+	saved   []savedCall
+	saveErr func(*blockchain.DecodedEvent) error
+
+	hasCursor   bool
+	cursorBlock int64
+	cursorHash  string
+	advances    []cursorAdvance
+}
+
+func (f *fakeStore) GetCursor(context.Context, string, string) (int64, string, error) {
+	if !f.hasCursor {
+		return 0, "", blockchain.ErrCursorNotFound
+	}
+	return f.cursorBlock, f.cursorHash, nil
+}
+
+func (f *fakeStore) AdvanceCursor(_ context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error {
+	f.advances = append(f.advances, cursorAdvance{
+		contractID:  contractID,
+		indexerName: indexerName,
+		blockNumber: blockNumber,
+		blockHash:   blockHash,
+	})
+	f.hasCursor = true
+	f.cursorBlock = blockNumber
+	f.cursorHash = blockHash
+	return nil
+}
+
+func (f *fakeStore) SaveEvent(_ context.Context, event *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error) {
+	if f.saveErr != nil {
+		if err := f.saveErr(event); err != nil {
+			return 0, err
+		}
+	}
+	f.saved = append(f.saved, savedCall{
+		event:     event,
+		mutations: append([]blockchain.EntityMutation(nil), mutations...),
+	})
+	return int64(len(f.saved)), nil
+}
+
+type fakePlugin struct {
+	decode  func(gethtypes.Log) (*blockchain.DecodedEvent, error)
+	project func(*blockchain.DecodedEvent) ([]blockchain.EntityMutation, error)
+}
+
+func (fakePlugin) FlavourKey() string                 { return "test" }
+func (fakePlugin) DisplayName() string                { return "Test" }
+func (fakePlugin) Description() string                { return "" }
+func (fakePlugin) SchemaVersion() int                 { return 1 }
+func (fakePlugin) ConfigSchema() json.RawMessage      { return json.RawMessage(`{}`) }
+func (fakePlugin) Address() common.Address            { return common.Address{} }
+func (fakePlugin) ABI() abi.ABI                       { return abi.ABI{} }
+func (fakePlugin) EventTypes() []blockchain.EventType { return nil }
+func (fakePlugin) EntityTypes() []blockchain.EntityType {
+	return nil
+}
+func (p fakePlugin) DecodeEvent(_ context.Context, log gethtypes.Log) (*blockchain.DecodedEvent, error) {
+	if p.decode == nil {
+		return &blockchain.DecodedEvent{Data: json.RawMessage(fmt.Sprintf(`{"i":%d}`, log.Index))}, nil
+	}
+	return p.decode(log)
+}
+func (p fakePlugin) Project(_ context.Context, event *blockchain.DecodedEvent) ([]blockchain.EntityMutation, error) {
+	if p.project == nil {
+		return []blockchain.EntityMutation{{
+			Op:         blockchain.OpUpsert,
+			EntityType: "thing",
+			EntityKey:  string(event.Data),
+			State:      event.Data,
+		}}, nil
+	}
+	return p.project(event)
+}
+func (fakePlugin) FunctionSchema(string) json.RawMessage      { return nil }
+func (fakePlugin) EncodeCaller(string, any) ([]byte, error)   { return nil, nil }
+func (fakePlugin) EncodeTransact(string, any) ([]byte, error) { return nil, nil }
+
+func testLogs(n int) []gethtypes.Log {
+	logs := make([]gethtypes.Log, n)
+	for i := range logs {
+		logs[i] = gethtypes.Log{
+			BlockNumber: 10,
+			Index:       uint(i),
+			TxHash:      common.HexToHash(fmt.Sprintf("0x%064x", i+1)),
+		}
+	}
+	return logs
+}
+
+func TestProcessLogsSkipsPoisonedAndDuplicateEvents(t *testing.T) {
+	store := &fakeStore{
+		saveErr: func(e *blockchain.DecodedEvent) error {
+			if string(e.Data) == `{"i":3}` {
+				return blockchain.ErrEventAlreadyIngested
+			}
+			return nil
+		},
+	}
+	plugin := fakePlugin{
+		decode: func(log gethtypes.Log) (*blockchain.DecodedEvent, error) {
+			switch log.Index {
+			case 1:
+				return nil, blockchain.ErrUnknownEvent
+			case 2:
+				return nil, errors.New("malformed data")
+			default:
+				return &blockchain.DecodedEvent{Data: json.RawMessage(fmt.Sprintf(`{"i":%d}`, log.Index))}, nil
+			}
+		},
+	}
+	idx := New(Config{
+		ContractID: "contract-uuid",
+		FlavourID:  "flavour-uuid",
+	}, plugin, nil, store)
+
+	if err := idx.processLogs(context.Background(), testLogs(5)); err != nil {
+		t.Fatalf("processLogs: %v", err)
+	}
+	if len(store.saved) != 2 {
+		t.Fatalf("saved %d events, want 2", len(store.saved))
+	}
+	if string(store.saved[0].event.Data) != `{"i":0}` || string(store.saved[1].event.Data) != `{"i":4}` {
+		t.Fatalf("saved data = %s, %s", store.saved[0].event.Data, store.saved[1].event.Data)
+	}
+	for _, call := range store.saved {
+		if call.event.ContractID != "contract-uuid" || call.event.FlavourID != "flavour-uuid" {
+			t.Fatalf("event ids not stamped: %+v", call.event)
+		}
+		if len(call.mutations) != 1 || call.mutations[0].EntityKey != string(call.event.Data) {
+			t.Fatalf("mutations = %+v", call.mutations)
+		}
+	}
+}
+
+func TestProcessLogsProjectError(t *testing.T) {
+	store := &fakeStore{}
+	plugin := fakePlugin{
+		project: func(*blockchain.DecodedEvent) ([]blockchain.EntityMutation, error) {
+			return nil, errors.New("projection failed")
+		},
+	}
+	idx := New(Config{}, plugin, nil, store)
+	err := idx.processLogs(context.Background(), testLogs(1))
+	if err == nil || !strings.Contains(err.Error(), "Project") {
+		t.Fatalf("processLogs error = %v, want Project error", err)
+	}
+	if len(store.saved) != 0 {
+		t.Fatalf("saved %d events after Project failure", len(store.saved))
+	}
+}
+
+func TestProcessLogsSaveEventError(t *testing.T) {
+	store := &fakeStore{
+		saveErr: func(*blockchain.DecodedEvent) error { return errors.New("db down") },
+	}
+	idx := New(Config{}, fakePlugin{}, nil, store)
+	err := idx.processLogs(context.Background(), testLogs(1))
+	if err == nil || !strings.Contains(err.Error(), "SaveEvent") {
+		t.Fatalf("processLogs error = %v, want SaveEvent error", err)
+	}
+}
+
+func TestNewDefaultBatchSize(t *testing.T) {
+	idx := New(Config{}, fakePlugin{}, nil, &fakeStore{})
+	if idx.cfg.BlockBatchSize != 2000 {
+		t.Fatalf("BlockBatchSize = %d, want 2000", idx.cfg.BlockBatchSize)
+	}
+}
+
+type fakeRPCClient struct {
+	latest      *gethtypes.Header
+	headers     map[int64]*gethtypes.Header
+	logs        []gethtypes.Log
+	headerCalls []int64
+}
+
+func (f *fakeRPCClient) HeaderByNumber(_ context.Context, number *big.Int) (*gethtypes.Header, error) {
+	if number == nil {
+		return f.latest, nil
+	}
+	n := number.Int64()
+	f.headerCalls = append(f.headerCalls, n)
+	header, ok := f.headers[n]
+	if !ok {
+		return nil, fmt.Errorf("header %d not found", n)
+	}
+	return header, nil
+}
+
+func (f *fakeRPCClient) FilterLogs(_ context.Context, q ethereum.FilterQuery) ([]gethtypes.Log, error) {
+	from := q.FromBlock.Int64()
+	to := q.ToBlock.Int64()
+	var out []gethtypes.Log
+	for _, log := range f.logs {
+		block := int64(log.BlockNumber)
+		if block >= from && block <= to {
+			out = append(out, log)
+		}
+	}
+	return out, nil
+}
+
+func testHeader(number int64) *gethtypes.Header {
+	return &gethtypes.Header{
+		Number: big.NewInt(number),
+		Extra:  []byte(fmt.Sprintf("block-%d", number)),
+	}
+}
+
+func testBlockLog(block int64, index uint) gethtypes.Log {
+	return gethtypes.Log{
+		BlockNumber: uint64(block),
+		Index:       index,
+		TxHash:      common.HexToHash(fmt.Sprintf("0x%064x", block*1000+int64(index)+1)),
+	}
+}
+
+func TestRunOnceCursorUsesBatchEndBlockHash(t *testing.T) {
+	header15 := testHeader(15)
+	store := &fakeStore{}
+	client := &fakeRPCClient{
+		latest:  header15,
+		headers: map[int64]*gethtypes.Header{},
+		logs:    []gethtypes.Log{testBlockLog(12, 0)},
+	}
+	idx := newIndexer(Config{
+		ContractID:     "contract-uuid",
+		FlavourID:      "flavour-uuid",
+		IndexerName:    "main",
+		StartBlock:     10,
+		BlockBatchSize: 10,
+	}, fakePlugin{}, client, store)
+
+	if err := idx.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if len(store.advances) != 1 {
+		t.Fatalf("advances = %+v, want 1", store.advances)
+	}
+	adv := store.advances[0]
+	if adv.blockNumber != 15 {
+		t.Fatalf("cursor block = %d, want 15", adv.blockNumber)
+	}
+	if adv.blockHash != header15.Hash().Hex() {
+		t.Fatalf("cursor hash = %s, want batch end block hash %s", adv.blockHash, header15.Hash().Hex())
+	}
+	if len(client.headerCalls) != 0 {
+		t.Fatalf("header calls = %v, want latest header reused", client.headerCalls)
+	}
+}
+
+func TestRunOnceCursorHashesEachBatchEndBlock(t *testing.T) {
+	header12 := testHeader(12)
+	header15 := testHeader(15)
+	store := &fakeStore{}
+	client := &fakeRPCClient{
+		latest: header15,
+		headers: map[int64]*gethtypes.Header{
+			12: header12,
+		},
+		logs: []gethtypes.Log{
+			testBlockLog(10, 0),
+			testBlockLog(13, 1),
+		},
+	}
+	idx := newIndexer(Config{
+		ContractID:     "contract-uuid",
+		FlavourID:      "flavour-uuid",
+		IndexerName:    "main",
+		StartBlock:     10,
+		BlockBatchSize: 3,
+	}, fakePlugin{}, client, store)
+
+	if err := idx.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if len(store.advances) != 2 {
+		t.Fatalf("advances = %+v, want 2", store.advances)
+	}
+	if store.advances[0].blockNumber != 12 || store.advances[0].blockHash != header12.Hash().Hex() {
+		t.Fatalf("first advance = %+v, want block 12 hash %s", store.advances[0], header12.Hash().Hex())
+	}
+	if store.advances[1].blockNumber != 15 || store.advances[1].blockHash != header15.Hash().Hex() {
+		t.Fatalf("second advance = %+v, want block 15 hash %s", store.advances[1], header15.Hash().Hex())
+	}
+	if len(client.headerCalls) != 1 || client.headerCalls[0] != 12 {
+		t.Fatalf("header calls = %v, want [12]", client.headerCalls)
+	}
+}

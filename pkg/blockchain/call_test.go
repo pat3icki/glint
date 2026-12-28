@@ -55,6 +55,10 @@ func (p *callTestPlugin) EncodeCaller(method string, params any) ([]byte, error)
 	return p.calldata, nil
 }
 
+func (p *callTestPlugin) EncodeTransact(method string, params any) ([]byte, error) {
+	return p.EncodeCaller(method, params)
+}
+
 type callTestBackend struct {
 	out  []byte
 	err  error
@@ -96,8 +100,8 @@ func TestRegistryCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	if string(got) != string(output) {
-		t.Errorf("output = %x, want %x", got, output)
+	if string(got.Data) != string(output) {
+		t.Errorf("output = %x, want %x", got.Data, output)
 	}
 	if p.gotMethod != "balanceOf" {
 		t.Errorf("method = %q, want balanceOf", p.gotMethod)
@@ -191,8 +195,8 @@ func TestRegistryCallValidatesParamsAgainstFunctionSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	if string(got) != string(output) {
-		t.Errorf("output = %x, want %x", got, output)
+	if string(got.Data) != string(output) {
+		t.Errorf("output = %x, want %x", got.Data, output)
 	}
 	if p.gotMethod != "balanceOf" {
 		t.Errorf("method = %q, want balanceOf", p.gotMethod)

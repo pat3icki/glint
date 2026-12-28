@@ -10,12 +10,17 @@ import (
 )
 
 const advanceCursor = `-- name: AdvanceCursor :exec
-INSERT INTO blockchain_event_ingestion_cursors
+INSERT INTO blockchain.event_ingestion_cursors
     (contract_id, indexer_name, last_block_number, last_block_hash)
-VALUES (?, ?, ?, ?)
+VALUES (
+    $1,
+    $2,
+    $3,
+    NULLIF($4::text, '')::blockchain.evm_hash32
+)
 ON CONFLICT (contract_id, indexer_name) DO UPDATE SET
-    last_block_number = excluded.last_block_number,
-    last_block_hash   = excluded.last_block_hash
+    last_block_number = EXCLUDED.last_block_number,
+    last_block_hash   = EXCLUDED.last_block_hash
 `
 
 type AdvanceCursorParams struct {
@@ -26,7 +31,7 @@ type AdvanceCursorParams struct {
 }
 
 func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) error {
-	_, err := q.db.ExecContext(ctx, advanceCursor,
+	_, err := q.db.Exec(ctx, advanceCursor,
 		arg.ContractID,
 		arg.IndexerName,
 		arg.LastBlockNumber,
@@ -36,9 +41,11 @@ func (q *Queries) AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) er
 }
 
 const getCursor = `-- name: GetCursor :one
-SELECT last_block_number, last_block_hash
-FROM blockchain_event_ingestion_cursors
-WHERE contract_id = ? AND indexer_name = ?
+SELECT last_block_number,
+       (COALESCE(last_block_hash::text, ''))::text AS last_block_hash
+FROM blockchain.event_ingestion_cursors
+WHERE contract_id = $1
+  AND indexer_name = $2
 `
 
 type GetCursorParams struct {
@@ -52,7 +59,7 @@ type GetCursorRow struct {
 }
 
 func (q *Queries) GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error) {
-	row := q.db.QueryRowContext(ctx, getCursor, arg.ContractID, arg.IndexerName)
+	row := q.db.QueryRow(ctx, getCursor, arg.ContractID, arg.IndexerName)
 	var i GetCursorRow
 	err := row.Scan(&i.LastBlockNumber, &i.LastBlockHash)
 	return i, err

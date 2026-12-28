@@ -7,14 +7,30 @@ package queries
 
 import (
 	"context"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const insertEvent = `-- name: InsertEvent :one
-INSERT INTO blockchain_contract_events
+INSERT INTO blockchain.contract_events
     (contract_id, flavour_id, event_type, schema_version,
      tx_hash, log_index, block_number, block_hash, block_timestamp,
      emitter, topics, data)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    NULLIF($8::text, '')::blockchain.evm_hash32,
+    $9::timestamptz,
+    $10,
+    $11,
+    $12
+)
 ON CONFLICT (contract_id, tx_hash, log_index) DO NOTHING
 RETURNING id
 `
@@ -23,19 +39,19 @@ type InsertEventParams struct {
 	ContractID     string
 	FlavourID      string
 	EventType      string
-	SchemaVersion  int64
+	SchemaVersion  int32
 	TxHash         string
-	LogIndex       int64
+	LogIndex       int32
 	BlockNumber    int64
 	BlockHash      string
-	BlockTimestamp string
+	BlockTimestamp pgtype.Timestamptz
 	Emitter        string
-	Topics         string
-	Data           string
+	Topics         json.RawMessage
+	Data           json.RawMessage
 }
 
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, insertEvent,
+	row := q.db.QueryRow(ctx, insertEvent,
 		arg.ContractID,
 		arg.FlavourID,
 		arg.EventType,

@@ -6,14 +6,18 @@ package queries
 
 import (
 	"context"
+	"encoding/json"
 )
 
 type Querier interface {
 	AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) error
 	DeleteEntity(ctx context.Context, arg DeleteEntityParams) error
+	GetABISchema(ctx context.Context, arg GetABISchemaParams) (json.RawMessage, error)
 	GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error)
 	GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error)
 	InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error)
+	ListABISchemas(ctx context.Context, arg ListABISchemasParams) ([]BlockchainFlavourAbiSchema, error)
+	UpsertABISchema(ctx context.Context, arg UpsertABISchemaParams) error
 	UpsertEntity(ctx context.Context, arg UpsertEntityParams) error
 	UpsertEntityType(ctx context.Context, arg UpsertEntityTypeParams) error
 	UpsertEventType(ctx context.Context, arg UpsertEventTypeParams) error

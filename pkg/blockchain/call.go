@@ -31,6 +31,11 @@ func (r *Registry) Call(ctx context.Context, flavourKey, method string, params a
 		return nil, fmt.Errorf("%w: %s has no contract address", ErrInvalidCallArgs, flavourKey)
 	}
 
+	params, err = normalizeParams(params)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := r.validateCallParams(flavourKey, method, p, params); err != nil {
 		return nil, err
 	}

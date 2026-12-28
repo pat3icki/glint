@@ -17,4 +17,6 @@ type Method struct {
 	Params  any
 }
 
-func (r *Registry) Transact(ctx context.Context, auth *bind.TransactOpts, meth Method, params ...any) (Output, error)
+func (r *Registry) Transact(ctx context.Context, auth *bind.TransactOpts, meth Method, params ...any) (Output, error) {
+	return Output{}, ErrCallFailed
+}

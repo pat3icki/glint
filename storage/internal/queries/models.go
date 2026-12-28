@@ -5,7 +5,9 @@
 package queries
 
 import (
-	"database/sql"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type BlockchainContract struct {
@@ -15,10 +17,10 @@ type BlockchainContract struct {
 	Name                string
 	EvmNetwork          string
 	EvmContractAddress  string
-	DeploymentTxHash    string
-	DeployedBlock       sql.NullInt64
-	Config              string
-	ConfigSchemaVersion sql.NullInt64
+	DeploymentTxHash    interface{}
+	DeployedBlock       pgtype.Int8
+	Config              json.RawMessage
+	ConfigSchemaVersion pgtype.Int4
 }
 
 type BlockchainContractEntity struct {
@@ -26,10 +28,10 @@ type BlockchainContractEntity struct {
 	FlavourID     string
 	EntityType    string
 	EntityKey     string
-	State         string
-	SchemaVersion int64
-	LastEventID   sql.NullInt64
-	LastBlock     sql.NullInt64
+	State         json.RawMessage
+	SchemaVersion int32
+	LastEventID   pgtype.Int8
+	LastBlock     pgtype.Int8
 }
 
 type BlockchainContractEvent struct {
@@ -37,53 +39,60 @@ type BlockchainContractEvent struct {
 	ContractID     string
 	FlavourID      string
 	EventType      string
-	SchemaVersion  int64
+	SchemaVersion  int32
 	TxHash         string
-	LogIndex       int64
+	LogIndex       int32
 	BlockNumber    int64
-	BlockHash      string
-	BlockTimestamp string
+	BlockHash      interface{}
+	BlockTimestamp pgtype.Timestamptz
 	Emitter        string
-	Topics         string
-	Data           string
+	Topics         json.RawMessage
+	Data           json.RawMessage
 }
 
 type BlockchainEventIngestionCursor struct {
 	ContractID      string
 	IndexerName     string
 	LastBlockNumber int64
-	LastBlockHash   string
+	LastBlockHash   interface{}
+}
+
+type BlockchainFlavourAbiSchema struct {
+	Flavour string
+	Type    string
+	Name    string
+	Data    json.RawMessage
 }
 
 type BlockchainFlavourEntityType struct {
 	FlavourID     string
 	EntityType    string
-	Description   sql.NullString
-	StateSchema   string
-	SchemaVersion int64
-	IsActive      int64
+	Description   pgtype.Text
+	StateSchema   json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
 }
 
 type BlockchainFlavourEventType struct {
 	FlavourID     string
 	EventType     string
 	Category      string
-	Topic0        sql.NullString
-	AbiFragment   sql.NullString
-	DataSchema    string
-	SchemaVersion int64
-	IsActive      int64
+	Topic0        interface{}
+	AbiFragment   []byte
+	DataSchema    json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
 }
 
 type BlockchainGlintFlavour struct {
 	ID            string
 	FlavourKey    string
 	DisplayName   string
-	Description   sql.NullString
-	Abi           string
-	ConfigSchema  string
-	SchemaVersion int64
-	IsActive      int64
+	Description   pgtype.Text
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
 }
 
 type BlockchainToken struct {
@@ -91,16 +100,16 @@ type BlockchainToken struct {
 	EvmNetwork    string
 	SmartContract string
 	Symbol        string
-	Decimals      int64
-	IsActive      int64
+	Decimals      int32
+	IsActive      bool
 }
 
 type Issuer struct {
 	ID               string
-	DisplayName      sql.NullString
+	DisplayName      pgtype.Text
 	Email            string
 	PasswordHash     string
 	OrganizationName string
-	Description      sql.NullString
-	Website          sql.NullString
+	Description      pgtype.Text
+	Website          pgtype.Text
 }

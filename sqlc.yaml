@@ -1,10 +1,20 @@
 version: "2"
 sql:
-  - engine: "sqlite"
-    schema: "internal/db/schema/sqlite.sql"
-    queries: "internal/db/queries"
+  - engine: "postgresql"
+    schema: "storage/migrations/*.up.sql"
+    queries: "storage/internal/queries"
     gen:
       go:
         package: "queries"
-        out: "internal/db/queries"
+        out: "storage/internal/queries"
+        sql_package: "pgx/v5"
         emit_interface: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "string"
+          - db_type: "blockchain.evm_address"
+            go_type: "string"
+          - db_type: "blockchain.evm_hash32"
+            go_type: "string"
+          - db_type: "jsonb"
+            go_type: "encoding/json.RawMessage"

@@ -98,7 +98,7 @@ Glint is pre-1.0 and under active development. The current tree implements the c
 | `GlintDough` ERC-1155 collateral-backed voucher contract | ✅ Implemented |
 | `GiftCardPaymaster` ERC-4337 verifying paymaster | ✅ Implemented |
 | Plugin-based EVM event indexing | ✅ Implemented |
-| SQLite store and derived entity state | ✅ Implemented |
+| PostgreSQL store and derived entity state | ✅ Implemented |
 | JSON Schema generation from ABIs | ✅ Implemented |
 | HTTP flavour lookup and read-only contract calls | ✅ Implemented |
 | 21-character string vouchers | 🚧 Planned |
@@ -117,13 +117,12 @@ glint/
 │   └── out/                   ABI, bytecode and generated Go bindings
 ├── flavours/
 │   └── glintdough/            Reference blockchain.Plugin implementation
-├── internal/
-│   └── db/                    SQLite DDL and sqlc-generated queries
 ├── models/                    Shared voucher and organisation models
 ├── pkg/
 │   ├── abischema/             ABI → JSON Schema generator
-│   └── blockchain/            Plugin framework, store, schema and ingest pipeline
+│   └── blockchain/            Plugin framework, schema and ingest pipeline
 ├── server/                    Gin HTTP API
+├── storage/                   Public Store API, PostgreSQL migrations, cache and sqlc queries
 ├── technicals/                Internal design notes (not tracked)
 ├── VERSION                    Current protocol version
 └── go.mod                     Go 1.25 module
@@ -164,7 +163,7 @@ See [`pkg/blockchain/README.md`](pkg/blockchain/README.md) for the full event an
 
 ## Backend
 
-The Go backend is a plugin framework for indexing EVM contracts into SQLite. Each contract family is a self-contained `blockchain.Plugin`; the framework owns the RPC client, schema validation, storage and ingest pipeline.
+The Go backend is a plugin framework for indexing EVM contracts into PostgreSQL. Each contract family is a self-contained `blockchain.Plugin`; the framework owns the RPC client, schema validation, storage and ingest pipeline.
 
 ### Plugin framework
 
@@ -183,25 +182,40 @@ registry.Register(p)
 For every EVM log, the indexer runs:
 
 1. **Decode** — `plugin.DecodeEvent` turns the raw log into a `DecodedEvent`.
-2. **Insert** — the event is stored idempotently by `(contract_id, tx_hash, log_index)`.
-3. **Project** — `plugin.Project` derives zero or more entity mutations.
-4. **Apply** — entity rows are upserted in the same transaction as the event.
-5. **Advance** — the ingestion cursor moves forward after the batch commits.
+2. **Project** — `plugin.Project` derives zero or more entity mutations.
+3. **Save** — `store.Ingest.SaveEvent` stores the event idempotently by `(contract_id, tx_hash, log_index)` and upserts its entity rows atomically.
+4. **Advance** — the ingestion cursor moves forward after the batch commits.
 
 Malformed logs are logged and skipped; already-ingested logs are ignored. This makes replay and backfill safe.
 
 ### Database
 
-SQLite is the only supported database, using the pure-Go `modernc.org/sqlite` driver. The schema is flavour-agnostic:
+PostgreSQL is the only supported database, accessed through `storage.Store` using `pgx/v5` and sqlc-generated queries. Versioned migrations under `storage/migrations` are applied with `golang-migrate` via `Store.Migrate` (safe to call on startup). The schema is flavour-agnostic:
 
-- `blockchain_glint_flavours`, `blockchain_flavour_event_types`, `blockchain_flavour_entity_types` — the registry that describes each flavour.
-- `blockchain_contracts` — deployed contract instances and their configuration.
-- `blockchain_contract_events` — immutable, decoded on-chain history.
-- `blockchain_contract_entities` — mutable state derived from events.
-- `blockchain_event_ingestion_cursors` — indexer progress and reorg checkpoints.
-- `issuers`, `blockchain_tokens` — platform and reference data.
+- `blockchain.glint_flavours`, `blockchain.flavour_event_types`, `blockchain.flavour_entity_types` — the registry that describes each flavour.
+- `blockchain.flavour_abi_schemas` — generated ABI JSON Schemas keyed by flavour, type (`event`, `function`, `error`) and name.
+- `blockchain.contracts` — deployed contract instances and their configuration.
+- `blockchain.contract_events` — immutable, decoded on-chain history.
+- `blockchain.contract_entities` — mutable state derived from events.
+- `blockchain.event_ingestion_cursors` — indexer progress and reorg checkpoints.
+- `issuers`, `blockchain.tokens` — platform and reference data.
 
 Adding a new contract family, event or entity does not require DDL — only registry rows and a plugin.
+
+```go
+s, err := storage.New(ctx, storage.Config{
+    DSN:   os.Getenv("GLINT_DATABASE_URL"),
+    Cache: storage.NewMemoryStore(),
+})
+if err != nil { return err }
+defer s.Close()
+
+if err := s.Migrate(ctx); err != nil { return err }
+
+// Idempotent metadata registration and ABI schema upsert.
+err = s.Flavour.Register(ctx, plugin)
+err = s.Flavour.UpdateABISchemas(ctx, schemas)
+```
 
 ---
 
@@ -252,6 +266,7 @@ NFT vouchers are tradeable claim tickets: whoever holds the ERC-1155 token can r
 ### Prerequisites
 
 - [Go](https://go.dev/) 1.25 or newer
+- PostgreSQL 16 or newer
 - [Node.js](https://nodejs.org/) and npm
 - [sqlc](https://sqlc.dev/) (only when changing SQL queries)
 - An EVM RPC endpoint (for contract calls and indexing)
@@ -272,7 +287,14 @@ Compiled ABIs, bytecode and Go bindings are written to `contract/out/`.
 ```sh
 make test      # go test ./...
 make vet       # go vet ./...
-make generate  # regenerate internal/db/queries with sqlc
+make generate  # regenerate storage/internal/queries with sqlc
+```
+
+`storage` integration tests run when `GLINT_TEST_DATABASE_URL` points at a disposable PostgreSQL database; otherwise they are skipped.
+
+```sh
+GLINT_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/glint_test?sslmode=disable' \
+  go test ./storage
 ```
 
 > **Note:** Glint is pre-1.0. The Go service is still being assembled, so package interfaces and the HTTP wiring may change between beta releases.
@@ -312,7 +334,7 @@ A new reward mechanism is a new flavour, not a fork of the core:
 2. Implement `blockchain.Plugin` in a new package — never import an existing flavour.
 3. Generate event and function schemas from the ABI with `pkg/abischema`.
 4. Project decoded events into entity mutations.
-5. Register the plugin in `server` and seed its metadata with `store.SeedFlavour`.
+5. Register the plugin in `server` and persist its metadata with `Store.Flavour.Register`.
 
 See [`pkg/blockchain/README.md`](pkg/blockchain/README.md) for the plugin contract, sentinel errors, import rules and a worked example.
 
@@ -321,7 +343,7 @@ See [`pkg/blockchain/README.md`](pkg/blockchain/README.md) for the plugin contra
 ## Documentation
 
 - [`pkg/blockchain/README.md`](pkg/blockchain/README.md) — plugin framework, registry, calls, ingest pipeline and the GlintDough reference plugin.
-- [`internal/db/docs/schema-technical-note.md`](internal/db/docs/schema-technical-note.md) — database schema, entity model and dynamic registry design.
+- [`storage/docs/schema-technical-note.md`](storage/docs/schema-technical-note.md) — database schema, entity model and dynamic registry design.
 - [`contract/src/glint/dough.sol`](contract/src/glint/dough.sol) — GlintDough contract with NatSpec documentation.
 - [`contract/src/paymaster/paymaster.sol`](contract/src/paymaster/paymaster.sol) — ERC-4337 verifying paymaster.
 
