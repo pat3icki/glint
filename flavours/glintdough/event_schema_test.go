@@ -12,7 +12,7 @@ import (
 )
 
 func TestGenerateEventSchema(t *testing.T) {
-	p := New()
+	p := New(nil)
 	a := p.ABI()
 
 	generated, err := GenerateEventSchema(&a)
@@ -54,7 +54,7 @@ func TestGenerateEventSchema(t *testing.T) {
 }
 
 func TestGenerateMethodSchema(t *testing.T) {
-	p := New()
+	p := New(nil)
 	a := p.ABI()
 
 	generated, err := GenerateMethodSchema(&a)
@@ -88,7 +88,7 @@ func TestGenerateMethodSchema(t *testing.T) {
 }
 
 func TestExternalFunctionSchemaValidatesCallParams(t *testing.T) {
-	p := New()
+	p := New(nil)
 	compiled, err := jsonschema.Compile(p.FunctionSchema("balanceOf"))
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
@@ -116,7 +116,7 @@ func TestExternalFunctionSchemaValidatesCallParams(t *testing.T) {
 }
 
 func TestGeneratedSchemaUsesABINamesAndOverrides(t *testing.T) {
-	p := New()
+	p := New(nil)
 	a := p.ABI()
 	generated, err := GenerateEventSchema(&a)
 	if err != nil {

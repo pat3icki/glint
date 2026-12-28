@@ -376,7 +376,7 @@ After this, the indexer can ingest `Deposited` events and maintain `position` en
 
 ## 7. Operational notes
 
-- `storage.New(ctx, cfg)` opens the PostgreSQL store and requires `cfg.DSN` (for example `postgres://postgres:postgres@localhost:5432/glint?sslmode=disable`). Call `Store.Migrate(ctx)` to apply pending migrations from `storage/migrations` using `golang-migrate`.
+- `storage.New(ctx, cfg)` opens the PostgreSQL store and requires `cfg.DSN` (for example `postgres://postgres:postgres@localhost:5432/glint?sslmode=disable`). Call `Store.Migrate(ctx, true)` to apply pending migrations from `storage/migrations` using `golang-migrate`.
 - Integration tests use `GLINT_TEST_DATABASE_URL` and are skipped when it is unset. Point it at a disposable database; the test helpers drop and recreate the `blockchain` schema, `issuers` table and `public.schema_migrations` table.
 - Deleting a contract cascades to its events, entities and cursors.
 - Event/entity types cannot be deleted while events/entities use them (`RESTRICT`). Set `is_active = false` to retire them instead.

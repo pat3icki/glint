@@ -29,6 +29,8 @@ type callTestPlugin struct {
 var _ Plugin = (*callTestPlugin)(nil)
 
 func (callTestPlugin) FlavourKey() string            { return "call-test" }
+func (callTestPlugin) Network() string               { return "testnet" }
+func (callTestPlugin) ChainID() uint64               { return 1 }
 func (callTestPlugin) DisplayName() string           { return "Call test" }
 func (callTestPlugin) Description() string           { return "" }
 func (callTestPlugin) SchemaVersion() int            { return 1 }

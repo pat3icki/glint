@@ -197,7 +197,7 @@ s, err := storage.New(ctx, storage.Config{
 if err != nil { return err }
 defer s.Close()
 
-if err := s.Migrate(ctx); err != nil { return err }
+if err := s.Migrate(ctx, true); err != nil { return err }
 
 // Idempotent flavour registration (flavour, event types, entity types).
 err = s.Flavour.Register(ctx, plugin)

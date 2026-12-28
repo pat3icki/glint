@@ -18,7 +18,7 @@ func Deploy(auth *bind.TransactOpts, client *ethclient.Client, constructor Deplo
 	if err != nil {
 		return nil, nil, err
 	}
-	glint_p := New()
+	glint_p := New(nil)
 	glint_p.SetAddress(address)
 	return glint_p, transact, nil
 }

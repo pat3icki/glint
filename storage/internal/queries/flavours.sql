@@ -1,6 +1,6 @@
 -- name: UpsertFlavour :one
 INSERT INTO blockchain.glint_flavours
-    (id, flavour_key, display_name, description, abi, config_schema, schema_version)
+    (id, flavour_key, display_name, description, abi, config_schema, schema_version, network, chain_id)
 VALUES (
     sqlc.arg(id),
     sqlc.arg(flavour_key),
@@ -8,15 +8,25 @@ VALUES (
     sqlc.arg(description),
     sqlc.arg(abi),
     sqlc.arg(config_schema),
-    sqlc.arg(schema_version)
+    sqlc.arg(schema_version),
+    sqlc.arg(network),
+    sqlc.arg(chain_id)
 )
 ON CONFLICT (flavour_key) DO UPDATE SET
     display_name   = EXCLUDED.display_name,
     description    = EXCLUDED.description,
     abi            = EXCLUDED.abi,
     config_schema  = EXCLUDED.config_schema,
-    schema_version = EXCLUDED.schema_version
+    schema_version = EXCLUDED.schema_version,
+    network        = EXCLUDED.network,
+    chain_id       = EXCLUDED.chain_id
 RETURNING id;
+
+-- name: GetFlavourByKey :one
+SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+       abi, config_schema, schema_version, is_active, network, chain_id
+FROM blockchain.glint_flavours
+WHERE flavour_key = $1;
 
 -- name: UpsertEventType :exec
 INSERT INTO blockchain.flavour_event_types

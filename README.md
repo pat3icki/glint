@@ -210,7 +210,7 @@ s, err := storage.New(ctx, storage.Config{
 if err != nil { return err }
 defer s.Close()
 
-if err := s.Migrate(ctx); err != nil { return err }
+if err := s.Migrate(ctx, true); err != nil { return err }
 
 // Idempotent metadata registration and ABI schema upsert.
 err = s.Flavour.Register(ctx, plugin)

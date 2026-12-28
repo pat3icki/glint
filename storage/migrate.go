@@ -19,7 +19,8 @@ import (
 var migrationsFS embed.FS
 
 // applyMigrations runs all pending embedded migrations using golang-migrate.
-func applyMigrations(ctx context.Context, dsn string) error {
+// When ignoreCurrent is true, ErrNoChange is treated as success.
+func applyMigrations(ctx context.Context, dsn string, ignoreCurrent bool) error {
 	db, err := sql.Open("pgx/v5", dsn)
 	if err != nil {
 		return fmt.Errorf("open migration database: %w", err)
@@ -52,7 +53,13 @@ func applyMigrations(ctx context.Context, dsn string) error {
 	}
 	defer func() { _, _ = m.Close() }()
 
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+	if err := m.Up(); err != nil {
+		if ignoreCurrent && errors.Is(err, migrate.ErrNoChange) {
+			return nil
+		}
+		if !ignoreCurrent && errors.Is(err, migrate.ErrNoChange) {
+			return migrate.ErrNoChange
+		}
 		return fmt.Errorf("migrate up: %w", err)
 	}
 	return nil

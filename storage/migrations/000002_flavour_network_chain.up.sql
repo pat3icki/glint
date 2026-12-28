@@ -1,0 +1,3 @@
+ALTER TABLE blockchain.glint_flavours
+    ADD COLUMN IF NOT EXISTS network TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS chain_id BIGINT NOT NULL DEFAULT 0 CHECK (chain_id >= 0);

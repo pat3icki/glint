@@ -80,6 +80,8 @@ type fakePlugin struct {
 }
 
 func (fakePlugin) FlavourKey() string                 { return "test" }
+func (fakePlugin) Network() string                    { return "testnet" }
+func (fakePlugin) ChainID() uint64                    { return 1 }
 func (fakePlugin) DisplayName() string                { return "Test" }
 func (fakePlugin) Description() string                { return "" }
 func (fakePlugin) SchemaVersion() int                 { return 1 }

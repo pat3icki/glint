@@ -45,9 +45,24 @@ type Store struct {
 	pending   []func(*MemoryStore)
 }
 
+// FlavourDetails is the stored metadata for a registered flavour.
+type FlavourDetails struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	ABI           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       uint64
+}
+
 // FlavourService manages flavour registration and its ABI schemas.
 type FlavourService interface {
 	Register(ctx context.Context, p blockchain.Plugin) error
+	Get(ctx context.Context, flavourKey string) (*FlavourDetails, error)
 	UpdateABISchemas(ctx context.Context, schemas []ABISchema) error
 	GetABISchema(ctx context.Context, key ABISchemaKey) (json.RawMessage, error)
 	ListABISchemas(ctx context.Context, flavour, typ string) ([]ABISchema, error)

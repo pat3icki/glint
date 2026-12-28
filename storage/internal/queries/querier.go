@@ -15,6 +15,7 @@ type Querier interface {
 	GetABISchema(ctx context.Context, arg GetABISchemaParams) (json.RawMessage, error)
 	GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error)
 	GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error)
+	GetFlavourByKey(ctx context.Context, flavourKey string) (GetFlavourByKeyRow, error)
 	InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error)
 	ListABISchemas(ctx context.Context, arg ListABISchemasParams) ([]BlockchainFlavourAbiSchema, error)
 	UpsertABISchema(ctx context.Context, arg UpsertABISchemaParams) error

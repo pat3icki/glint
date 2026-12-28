@@ -12,6 +12,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getFlavourByKey = `-- name: GetFlavourByKey :one
+SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+       abi, config_schema, schema_version, is_active, network, chain_id
+FROM blockchain.glint_flavours
+WHERE flavour_key = $1
+`
+
+type GetFlavourByKeyRow struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       int64
+}
+
+func (q *Queries) GetFlavourByKey(ctx context.Context, flavourKey string) (GetFlavourByKeyRow, error) {
+	row := q.db.QueryRow(ctx, getFlavourByKey, flavourKey)
+	var i GetFlavourByKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.FlavourKey,
+		&i.DisplayName,
+		&i.Description,
+		&i.Abi,
+		&i.ConfigSchema,
+		&i.SchemaVersion,
+		&i.IsActive,
+		&i.Network,
+		&i.ChainID,
+	)
+	return i, err
+}
+
 const upsertEntityType = `-- name: UpsertEntityType :exec
 INSERT INTO blockchain.flavour_entity_types
     (flavour_id, entity_type, description, state_schema, schema_version)
@@ -92,7 +130,7 @@ func (q *Queries) UpsertEventType(ctx context.Context, arg UpsertEventTypeParams
 
 const upsertFlavour = `-- name: UpsertFlavour :one
 INSERT INTO blockchain.glint_flavours
-    (id, flavour_key, display_name, description, abi, config_schema, schema_version)
+    (id, flavour_key, display_name, description, abi, config_schema, schema_version, network, chain_id)
 VALUES (
     $1,
     $2,
@@ -100,14 +138,18 @@ VALUES (
     $4,
     $5,
     $6,
-    $7
+    $7,
+    $8,
+    $9
 )
 ON CONFLICT (flavour_key) DO UPDATE SET
     display_name   = EXCLUDED.display_name,
     description    = EXCLUDED.description,
     abi            = EXCLUDED.abi,
     config_schema  = EXCLUDED.config_schema,
-    schema_version = EXCLUDED.schema_version
+    schema_version = EXCLUDED.schema_version,
+    network        = EXCLUDED.network,
+    chain_id       = EXCLUDED.chain_id
 RETURNING id
 `
 
@@ -119,6 +161,8 @@ type UpsertFlavourParams struct {
 	Abi           json.RawMessage
 	ConfigSchema  json.RawMessage
 	SchemaVersion int32
+	Network       string
+	ChainID       int64
 }
 
 func (q *Queries) UpsertFlavour(ctx context.Context, arg UpsertFlavourParams) (string, error) {
@@ -130,6 +174,8 @@ func (q *Queries) UpsertFlavour(ctx context.Context, arg UpsertFlavourParams) (s
 		arg.Abi,
 		arg.ConfigSchema,
 		arg.SchemaVersion,
+		arg.Network,
+		arg.ChainID,
 	)
 	var id string
 	err := row.Scan(&id)

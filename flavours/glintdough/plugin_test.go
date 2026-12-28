@@ -16,7 +16,7 @@ import (
 )
 
 func TestNewIsEncapsulated(t *testing.T) {
-	first, second := New(), New()
+	first, second := New(nil), New(nil)
 	if reflect.ValueOf(first.schemas).Pointer() == reflect.ValueOf(second.schemas).Pointer() {
 		t.Fatal("plugins share schema state")
 	}
@@ -27,7 +27,7 @@ func TestNewIsEncapsulated(t *testing.T) {
 }
 
 func TestAddressAndABI(t *testing.T) {
-	p := New()
+	p := New(nil)
 	if p.Address() != (common.Address{}) {
 		t.Fatalf("initial address = %s, want zero address", p.Address().Hex())
 	}

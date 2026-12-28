@@ -17,6 +17,13 @@ import (
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
+// Config configures a GlintDough plugin instance.
+type Config struct {
+	Contract common.Address
+	Network  string
+	ChainID  uint64
+}
+
 // pluginFiles holds the embedded config schema. go:embed requires a package
 // scope destination; the bytes are copied into each plugin instance by New,
 // so no mutable state is shared between instances.
@@ -33,20 +40,28 @@ type GlintDoughPlugin struct {
 
 	abi             abi.ABI
 	address         common.Address
+	network         string
+	chainID         uint64
 	topic0Map       map[string]string
 	configSchema    json.RawMessage
 	schemas         map[string]json.RawMessage
 	functionSchemas map[string]json.RawMessage
 }
 
-// New returns a ready-to-use GlintDoughPlugin. Registration is deliberately
-// left to the application (see the server package); importing this package
-// has no side effects.
-func New() *GlintDoughPlugin {
+// New returns a ready-to-use GlintDoughPlugin. When cfg is nil, the plugin is
+// constructed with default metadata and no configured contract address.
+// Registration is deliberately left to the application (see the server package);
+// importing this package has no side effects.
+func New(cfg *Config) *GlintDoughPlugin {
 	p := &GlintDoughPlugin{
 		topic0Map:       make(map[string]string),
 		schemas:         make(map[string]json.RawMessage),
 		functionSchemas: make(map[string]json.RawMessage),
+	}
+	if cfg != nil {
+		p.address = cfg.Contract
+		p.network = cfg.Network
+		p.chainID = cfg.ChainID
 	}
 
 	parsed, err := bindings.GlintdoughMetaData.GetAbi()
@@ -97,6 +112,20 @@ func mustReadPluginFile(name string) json.RawMessage {
 
 // FlavourKey implements blockchain.Plugin.
 func (p *GlintDoughPlugin) FlavourKey() string { return flavourKey }
+
+// Network implements blockchain.Plugin.
+func (p *GlintDoughPlugin) Network() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.network
+}
+
+// ChainID implements blockchain.Plugin.
+func (p *GlintDoughPlugin) ChainID() uint64 {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.chainID
+}
 
 // DisplayName implements blockchain.Plugin.
 func (p *GlintDoughPlugin) DisplayName() string { return "GlintDough" }

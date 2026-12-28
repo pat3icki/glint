@@ -31,6 +31,12 @@ type Plugin interface {
 	// Example: "glintdough"
 	FlavourKey() string
 
+	// Network returns the blockchain network name (for example "ethereum").
+	Network() string
+
+	// ChainID returns the EVM chain ID for the network.
+	ChainID() uint64
+
 	// DisplayName returns the human-readable name stored in glint_flavours.display_name.
 	DisplayName() string
 

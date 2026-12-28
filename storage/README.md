@@ -14,7 +14,7 @@ if err != nil {
 }
 defer s.Close()
 
-if err := s.Migrate(ctx); err != nil { // apply embedded migrations
+if err := s.Migrate(ctx, true); err != nil { // apply embedded migrations
     return err
 }
 if err := s.Ping(ctx); err != nil {

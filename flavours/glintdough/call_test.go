@@ -21,7 +21,7 @@ const callContractAddress = "0x00000000000000000000000000000000000000aa"
 var _ blockchain.Plugin = (*GlintDoughPlugin)(nil)
 
 func newCallTestPlugin() *GlintDoughPlugin {
-	p := New()
+	p := New(nil)
 	p.SetAddress(common.HexToAddress(callContractAddress))
 	return p
 }

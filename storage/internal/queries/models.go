@@ -93,6 +93,8 @@ type BlockchainGlintFlavour struct {
 	ConfigSchema  json.RawMessage
 	SchemaVersion int32
 	IsActive      bool
+	Network       string
+	ChainID       int64
 }
 
 type BlockchainToken struct {

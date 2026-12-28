@@ -12,6 +12,9 @@ import (
 // ErrABISchemaNotFound is returned when no ABI schema matches the requested key.
 var ErrABISchemaNotFound = errors.New("storage: abi schema not found")
 
+// ErrFlavourNotFound is returned when a flavour lookup has no match.
+var ErrFlavourNotFound = errors.New("storage: flavour not found")
+
 // ABISchema is one generated JSON Schema document stored for a flavour.
 type ABISchema struct {
 	Flavour string

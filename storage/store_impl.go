@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/golang-migrate/migrate/v4"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -38,6 +39,10 @@ type flavourService struct{ client *Store }
 
 func (s *flavourService) Register(ctx context.Context, p blockchain.Plugin) error {
 	return s.client.registerFlavour(ctx, p)
+}
+
+func (s *flavourService) Get(ctx context.Context, flavourKey string) (*FlavourDetails, error) {
+	return s.client.getFlavour(ctx, flavourKey)
 }
 
 func (s *flavourService) UpdateABISchemas(ctx context.Context, schemas []ABISchema) error {
@@ -135,15 +140,18 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 }
 
 // Migrate applies pending embedded PostgreSQL migrations using golang-migrate.
-// It is safe to call on every startup.
-func (s *Store) Migrate(ctx context.Context) error {
+// When ignoreCurrent is true, an already-current database is not treated as an error.
+func (s *Store) Migrate(ctx context.Context, ignoreCurrent bool) error {
 	if err := s.checkOpen(); err != nil {
 		return err
 	}
 	if s.tx != nil {
 		return errors.New("storage: cannot migrate from a transaction-scoped store")
 	}
-	if err := applyMigrations(ctx, s.shared.dsn); err != nil {
+	if err := applyMigrations(ctx, s.shared.dsn, ignoreCurrent); err != nil {
+		if !ignoreCurrent && errors.Is(err, migrate.ErrNoChange) {
+			return err
+		}
 		return fmt.Errorf("storage: apply migrations: %w", err)
 	}
 	return nil
@@ -292,6 +300,34 @@ func (s *Store) replaceCachedABISchemasIfCurrent(gen uint64, flavour, typ string
 
 // RegisterFlavour idempotently upserts a flavour and its event/entity type
 // metadata. It is safe to call at every startup.
+
+func (s *Store) getFlavour(ctx context.Context, flavourKey string) (*FlavourDetails, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	if flavourKey == "" {
+		return nil, errors.New("storage: flavour key is required")
+	}
+	row, err := s.q.GetFlavourByKey(ctx, flavourKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("storage: flavour %q: %w", flavourKey, ErrFlavourNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: get flavour %q: %w", flavourKey, err)
+	}
+	return &FlavourDetails{
+		ID:            row.ID,
+		FlavourKey:    row.FlavourKey,
+		DisplayName:   row.DisplayName,
+		Description:   row.Description,
+		ABI:           json.RawMessage(row.Abi),
+		ConfigSchema:  json.RawMessage(row.ConfigSchema),
+		SchemaVersion: row.SchemaVersion,
+		IsActive:      row.IsActive,
+		Network:       row.Network,
+		ChainID:       uint64(row.ChainID),
+	}, nil
+}
 func (s *Store) registerFlavour(ctx context.Context, p blockchain.Plugin) error {
 	if p == nil {
 		return errors.New("storage: nil plugin")
@@ -329,6 +365,8 @@ func (s *Store) registerFlavour(ctx context.Context, p blockchain.Plugin) error 
 		Abi:           json.RawMessage(abiJSON),
 		ConfigSchema:  json.RawMessage(cfgJSON),
 		SchemaVersion: int32(p.SchemaVersion()),
+		Network:       p.Network(),
+		ChainID:       int64(p.ChainID()),
 	})
 	if err != nil {
 		return fmt.Errorf("storage: RegisterFlavour upsert flavour: %w", err)

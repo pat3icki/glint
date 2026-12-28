@@ -67,6 +67,8 @@ func newTestPlugin() testPlugin {
 }
 
 func (p testPlugin) FlavourKey() string                 { return p.key }
+func (p testPlugin) Network() string                    { return "testnet" }
+func (p testPlugin) ChainID() uint64                    { return 1 }
 func (p testPlugin) DisplayName() string                { return p.displayName }
 func (p testPlugin) Description() string                { return p.description }
 func (p testPlugin) SchemaVersion() int                 { return p.version }
@@ -134,7 +136,7 @@ func newTestStore(t *testing.T, opts ...func(*Config)) (*Store, context.Context)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if err := s.Migrate(ctx); err != nil {
+	if err := s.Migrate(ctx, true); err != nil {
 		_ = s.Close()
 		t.Fatalf("Migrate: %v", err)
 	}
@@ -223,8 +225,11 @@ func TestMigrateAppliesMigrationsIdempotently(t *testing.T) {
 		t.Fatalf("second New on migrated database: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
-	if err := s2.Migrate(ctx); err != nil {
-		t.Fatalf("second Migrate: %v", err)
+	if err := s2.Migrate(ctx, true); err != nil {
+		t.Fatalf("second Migrate (ignoreCurrent=true): %v", err)
+	}
+	if err := s2.Migrate(ctx, false); err == nil {
+		t.Fatal("second Migrate (ignoreCurrent=false) succeeded, want ErrNoChange")
 	}
 
 	var version int64
@@ -407,18 +412,22 @@ func TestRegisterFlavour(t *testing.T) {
 		}
 		pool := poolOf(t, s)
 		var (
-			id, key, name, desc, abiText, cfgText string
-			version                               int32
+			id, key, name, desc, abiText, cfgText, network string
+			version                                        int32
+			chainID                                        int64
 		)
 		if err := pool.QueryRow(ctx,
 			`SELECT id::text, flavour_key, display_name, COALESCE(description, ''),
-			        abi::text, config_schema::text, schema_version
+			        abi::text, config_schema::text, schema_version, network, chain_id
 			 FROM blockchain.glint_flavours WHERE flavour_key = $1`, testFlavourKey,
-		).Scan(&id, &key, &name, &desc, &abiText, &cfgText, &version); err != nil {
+		).Scan(&id, &key, &name, &desc, &abiText, &cfgText, &version, &network, &chainID); err != nil {
 			t.Fatalf("query flavour: %v", err)
 		}
 		if key != testFlavourKey || name != p.displayName || desc != p.description || version != 1 {
 			t.Fatalf("flavour row = id=%s key=%s name=%s desc=%s version=%d", id, key, name, desc, version)
+		}
+		if network != "testnet" || chainID != 1 {
+			t.Fatalf("flavour network/chain = %s/%d, want testnet/1", network, chainID)
 		}
 		if !json.Valid([]byte(abiText)) || !json.Valid([]byte(cfgText)) {
 			t.Fatalf("invalid JSON in flavour row: abi=%s cfg=%s", abiText, cfgText)
