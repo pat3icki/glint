@@ -2,7 +2,7 @@
   "_format": "hh-sol-cache-2",
   "files": {
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/out/contracts/GlintCardPaymaster.sol": {
-      "lastModificationDate": 1791453647110,
+      "lastModificationDate": 1794053521563,
       "contentHash": "1f23c7eb2999853a24c2c752c76a9df3",
       "sourceName": "out/contracts/GlintCardPaymaster.sol",
       "solcConfig": {
@@ -45,7 +45,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/PackedUserOperation.sol": {
-      "lastModificationDate": 1791419973520,
+      "lastModificationDate": 1794053499598,
       "contentHash": "ffb3b59d7857b8bd05fe3e3136989c76",
       "sourceName": "@account-abstraction/contracts/interfaces/PackedUserOperation.sol",
       "solcConfig": {
@@ -79,7 +79,7 @@
       "artifacts": []
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/core/BasePaymaster.sol": {
-      "lastModificationDate": 1791419972960,
+      "lastModificationDate": 1794053499158,
       "contentHash": "538c51c84c6a4270fb5c406e768646b7",
       "sourceName": "@account-abstraction/contracts/core/BasePaymaster.sol",
       "solcConfig": {
@@ -121,7 +121,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/cryptography/ECDSA.sol": {
-      "lastModificationDate": 1791419977099,
+      "lastModificationDate": 1794053502442,
       "contentHash": "b038f3665d2262af34fe6009e3cd78dd",
       "sourceName": "@openzeppelin/contracts/utils/cryptography/ECDSA.sol",
       "solcConfig": {
@@ -157,7 +157,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/IEntryPoint.sol": {
-      "lastModificationDate": 1791419973344,
+      "lastModificationDate": 1794053499468,
       "contentHash": "ef26ddbaca87b688cace2ac96cc5cabe",
       "sourceName": "@account-abstraction/contracts/interfaces/IEntryPoint.sol",
       "solcConfig": {
@@ -199,7 +199,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/core/Helpers.sol": {
-      "lastModificationDate": 1791419973164,
+      "lastModificationDate": 1794053499312,
       "contentHash": "45a761c12eef97599428e61e1c939a06",
       "sourceName": "@account-abstraction/contracts/core/Helpers.sol",
       "solcConfig": {
@@ -233,7 +233,7 @@
       "artifacts": []
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol": {
-      "lastModificationDate": 1791419977538,
+      "lastModificationDate": 1794053502818,
       "contentHash": "fab97298382d4c32182a66ec35255b71",
       "sourceName": "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol",
       "solcConfig": {
@@ -271,7 +271,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/access/Ownable2Step.sol": {
-      "lastModificationDate": 1791419977547,
+      "lastModificationDate": 1794053502825,
       "contentHash": "4c23c95621f1bdfb8c47bcb3795c53e8",
       "sourceName": "@openzeppelin/contracts/access/Ownable2Step.sol",
       "solcConfig": {
@@ -309,7 +309,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/IPaymaster.sol": {
-      "lastModificationDate": 1791419973436,
+      "lastModificationDate": 1794053499548,
       "contentHash": "56eed259ddfd7b91c21c498cf942b2b1",
       "sourceName": "@account-abstraction/contracts/interfaces/IPaymaster.sol",
       "solcConfig": {
@@ -347,7 +347,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/core/UserOperationLib.sol": {
-      "lastModificationDate": 1791419973257,
+      "lastModificationDate": 1794053499398,
       "contentHash": "dfa0617cddeeb5e9d1d87889dc43f7c2",
       "sourceName": "@account-abstraction/contracts/core/UserOperationLib.sol",
       "solcConfig": {
@@ -386,7 +386,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/introspection/IERC165.sol": {
-      "lastModificationDate": 1791419977493,
+      "lastModificationDate": 1794053502763,
       "contentHash": "7074c93b1ea0a122063f26ddd1db1032",
       "sourceName": "@openzeppelin/contracts/utils/introspection/IERC165.sol",
       "solcConfig": {
@@ -422,7 +422,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/IStakeManager.sol": {
-      "lastModificationDate": 1791419973497,
+      "lastModificationDate": 1794053499575,
       "contentHash": "8ad8c5dbdaa410d5d62062707e635e32",
       "sourceName": "@account-abstraction/contracts/interfaces/IStakeManager.sol",
       "solcConfig": {
@@ -458,7 +458,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/IAggregator.sol": {
-      "lastModificationDate": 1791419973327,
+      "lastModificationDate": 1794053499455,
       "contentHash": "98c2d89108f4ac4af960d7393b82064f",
       "sourceName": "@account-abstraction/contracts/interfaces/IAggregator.sol",
       "solcConfig": {
@@ -496,7 +496,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/INonceManager.sol": {
-      "lastModificationDate": 1791419973414,
+      "lastModificationDate": 1794053499538,
       "contentHash": "1e3b5e0ffa8725776871e5056da6435a",
       "sourceName": "@account-abstraction/contracts/interfaces/INonceManager.sol",
       "solcConfig": {
@@ -532,7 +532,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@account-abstraction/contracts/interfaces/ISenderCreator.sol": {
-      "lastModificationDate": 1791419973454,
+      "lastModificationDate": 1794053499562,
       "contentHash": "657894dc14a75d89ff86614c1e881c52",
       "sourceName": "@account-abstraction/contracts/interfaces/ISenderCreator.sol",
       "solcConfig": {
@@ -568,7 +568,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/access/Ownable.sol": {
-      "lastModificationDate": 1791419977545,
+      "lastModificationDate": 1794053502824,
       "contentHash": "d3c790edc9ccf808a17c5a6cd13614fd",
       "sourceName": "@openzeppelin/contracts/access/Ownable.sol",
       "solcConfig": {
@@ -606,7 +606,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Context.sol": {
-      "lastModificationDate": 1791419976979,
+      "lastModificationDate": 1794053502358,
       "contentHash": "67bfbc07588eb8683b3fd8f6f909563e",
       "sourceName": "@openzeppelin/contracts/utils/Context.sol",
       "solcConfig": {
@@ -642,7 +642,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Strings.sol": {
-      "lastModificationDate": 1791419977591,
+      "lastModificationDate": 1794053502860,
       "contentHash": "d2fa243e766a193585b7e9bf36898d80",
       "sourceName": "@openzeppelin/contracts/utils/Strings.sol",
       "solcConfig": {
@@ -683,7 +683,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Bytes.sol": {
-      "lastModificationDate": 1791419976884,
+      "lastModificationDate": 1794053502339,
       "contentHash": "3b32ea3a40a2d708f61e7161f081ca93",
       "sourceName": "@openzeppelin/contracts/utils/Bytes.sol",
       "solcConfig": {
@@ -721,7 +721,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/math/Math.sol": {
-      "lastModificationDate": 1791419977533,
+      "lastModificationDate": 1794053502814,
       "contentHash": "5b8c6935ac52b7494df19d6feb38f5cc",
       "sourceName": "@openzeppelin/contracts/utils/math/Math.sol",
       "solcConfig": {
@@ -760,7 +760,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol": {
-      "lastModificationDate": 1791419977571,
+      "lastModificationDate": 1794053502835,
       "contentHash": "f28a38cd37f4225d0a91fb5405dd850f",
       "sourceName": "@openzeppelin/contracts/utils/math/SafeCast.sol",
       "solcConfig": {
@@ -796,7 +796,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/math/SignedMath.sol": {
-      "lastModificationDate": 1791419977580,
+      "lastModificationDate": 1794053502839,
       "contentHash": "ae3528afb8bdb0a7dcfba5b115ee8074",
       "sourceName": "@openzeppelin/contracts/utils/math/SignedMath.sol",
       "solcConfig": {
@@ -834,7 +834,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Panic.sol": {
-      "lastModificationDate": 1791419977552,
+      "lastModificationDate": 1794053502828,
       "contentHash": "2133dc13536b4a6a98131e431fac59e1",
       "sourceName": "@openzeppelin/contracts/utils/Panic.sol",
       "solcConfig": {
@@ -870,7 +870,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Arrays.sol": {
-      "lastModificationDate": 1791419976803,
+      "lastModificationDate": 1794053502297,
       "contentHash": "d55f0c144312b11b0c6cb0dca2044e61",
       "sourceName": "@openzeppelin/contracts/utils/Arrays.sol",
       "solcConfig": {
@@ -911,7 +911,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/StorageSlot.sol": {
-      "lastModificationDate": 1791419977591,
+      "lastModificationDate": 1794053502858,
       "contentHash": "e656d64c4ce918f3d13030b91c935134",
       "sourceName": "@openzeppelin/contracts/utils/StorageSlot.sol",
       "solcConfig": {
@@ -947,7 +947,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Comparators.sol": {
-      "lastModificationDate": 1791419976978,
+      "lastModificationDate": 1794053502358,
       "contentHash": "0e57405a6f979853cbfeb0df3546c3a3",
       "sourceName": "@openzeppelin/contracts/utils/Comparators.sol",
       "solcConfig": {
@@ -983,7 +983,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/SlotDerivation.sol": {
-      "lastModificationDate": 1791419977590,
+      "lastModificationDate": 1794053502856,
       "contentHash": "ee5645e65ecff8756a34d2cb8f18d5e1",
       "sourceName": "@openzeppelin/contracts/utils/SlotDerivation.sol",
       "solcConfig": {
@@ -1019,7 +1019,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/ReentrancyGuard.sol": {
-      "lastModificationDate": 1791419977562,
+      "lastModificationDate": 1794053502830,
       "contentHash": "6e5efb502dd6652d12ad15eea2c5bdf4",
       "sourceName": "@openzeppelin/contracts/utils/ReentrancyGuard.sol",
       "solcConfig": {
@@ -1057,8 +1057,8 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/out/contracts/GlintDough.sol": {
-      "lastModificationDate": 1791453647110,
-      "contentHash": "19e7fbd1b7cb4e00b41afb6c033c62e5",
+      "lastModificationDate": 1798436038165,
+      "contentHash": "1b3e9976a11e5445f2fb8e292e6a98f9",
       "sourceName": "out/contracts/GlintDough.sol",
       "solcConfig": {
         "version": "0.8.28",
@@ -1100,7 +1100,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/access/AccessControl.sol": {
-      "lastModificationDate": 1791419976778,
+      "lastModificationDate": 1794053502275,
       "contentHash": "798a29e3c30dbd3eda1a67add26571e2",
       "sourceName": "@openzeppelin/contracts/access/AccessControl.sol",
       "solcConfig": {
@@ -1140,7 +1140,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/Pausable.sol": {
-      "lastModificationDate": 1791419977555,
+      "lastModificationDate": 1794053502829,
       "contentHash": "0d47b53e10b1985efbb396f937626279",
       "sourceName": "@openzeppelin/contracts/utils/Pausable.sol",
       "solcConfig": {
@@ -1178,7 +1178,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC1155/ERC1155.sol": {
-      "lastModificationDate": 1791419977124,
+      "lastModificationDate": 1794053502472,
       "contentHash": "f8b995d60bb9a94c0cebc9e1d603bbcd",
       "sourceName": "@openzeppelin/contracts/token/ERC1155/ERC1155.sol",
       "solcConfig": {
@@ -1222,7 +1222,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC20/IERC20.sol": {
-      "lastModificationDate": 1791419977499,
+      "lastModificationDate": 1794053502768,
       "contentHash": "9261adf6457863de3e9892f51317ec89",
       "sourceName": "@openzeppelin/contracts/token/ERC20/IERC20.sol",
       "solcConfig": {
@@ -1258,7 +1258,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol": {
-      "lastModificationDate": 1791419977575,
+      "lastModificationDate": 1794053502836,
       "contentHash": "bf8e9c3398d381dc66c5302267927386",
       "sourceName": "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol",
       "solcConfig": {
@@ -1297,7 +1297,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/access/IAccessControl.sol": {
-      "lastModificationDate": 1791419977449,
+      "lastModificationDate": 1794053502727,
       "contentHash": "def1e8f7b6cac577cf2600655bf3bdf8",
       "sourceName": "@openzeppelin/contracts/access/IAccessControl.sol",
       "solcConfig": {
@@ -1333,7 +1333,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/utils/introspection/ERC165.sol": {
-      "lastModificationDate": 1791419977192,
+      "lastModificationDate": 1794053502510,
       "contentHash": "0906d06dca25210d4696dcef6dad2909",
       "sourceName": "@openzeppelin/contracts/utils/introspection/ERC165.sol",
       "solcConfig": {
@@ -1371,7 +1371,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/interfaces/draft-IERC6093.sol": {
-      "lastModificationDate": 1791419977066,
+      "lastModificationDate": 1794053502422,
       "contentHash": "bcc76f4747d56c28c40ae272ef3470a6",
       "sourceName": "@openzeppelin/contracts/interfaces/draft-IERC6093.sol",
       "solcConfig": {
@@ -1409,7 +1409,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC1155/IERC1155.sol": {
-      "lastModificationDate": 1791419977475,
+      "lastModificationDate": 1794053502754,
       "contentHash": "33e0e83862852391c28e4dd1b8bd9cf2",
       "sourceName": "@openzeppelin/contracts/token/ERC1155/IERC1155.sol",
       "solcConfig": {
@@ -1447,7 +1447,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC1155/extensions/IERC1155MetadataURI.sol": {
-      "lastModificationDate": 1791419977480,
+      "lastModificationDate": 1794053502756,
       "contentHash": "954b62833ba591c2f2ad3354a5048f2a",
       "sourceName": "@openzeppelin/contracts/token/ERC1155/extensions/IERC1155MetadataURI.sol",
       "solcConfig": {
@@ -1485,7 +1485,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC1155/utils/ERC1155Utils.sol": {
-      "lastModificationDate": 1791419977168,
+      "lastModificationDate": 1794053502498,
       "contentHash": "c514e711ead283a7c38933fd7be8aad0",
       "sourceName": "@openzeppelin/contracts/token/ERC1155/utils/ERC1155Utils.sol",
       "solcConfig": {
@@ -1524,7 +1524,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol": {
-      "lastModificationDate": 1791419977483,
+      "lastModificationDate": 1794053502758,
       "contentHash": "9bb9e05bd69d13dd8c8b098ecb542e6d",
       "sourceName": "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol",
       "solcConfig": {
@@ -1562,7 +1562,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/interfaces/IERC1363.sol": {
-      "lastModificationDate": 1791419977485,
+      "lastModificationDate": 1794053502760,
       "contentHash": "a7fd0f05e36b0d0a21c75340c9c639ec",
       "sourceName": "@openzeppelin/contracts/interfaces/IERC1363.sol",
       "solcConfig": {
@@ -1601,7 +1601,7 @@
       ]
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/interfaces/IERC20.sol": {
-      "lastModificationDate": 1791419977498,
+      "lastModificationDate": 1794053502766,
       "contentHash": "68620db2da7583d9a4919096ac77f577",
       "sourceName": "@openzeppelin/contracts/interfaces/IERC20.sol",
       "solcConfig": {
@@ -1637,7 +1637,7 @@
       "artifacts": []
     },
     "/home/innocentp/go/src/github.com/pat3icki/glint/contract/node_modules/@openzeppelin/contracts/interfaces/IERC165.sol": {
-      "lastModificationDate": 1791419977489,
+      "lastModificationDate": 1794053502762,
       "contentHash": "947853028399b7de34bcc3704ee06e99",
       "sourceName": "@openzeppelin/contracts/interfaces/IERC165.sol",
       "solcConfig": {

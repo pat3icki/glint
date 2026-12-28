@@ -126,7 +126,7 @@ export interface GlintDoughInterface extends Interface {
   ): string;
   encodeFunctionData(
     functionFragment: "addVoucher",
-    values: [string, BigNumberish, BigNumberish]
+    values: [string, BigNumberish, BigNumberish, string, string, string]
   ): string;
   encodeFunctionData(
     functionFragment: "balanceOf",
@@ -762,7 +762,14 @@ export interface GlintDough extends BaseContract {
   >;
 
   addVoucher: TypedContractMethod<
-    [token: string, denomination: BigNumberish, creationFees: BigNumberish],
+    [
+      token: string,
+      denomination: BigNumberish,
+      creationFees: BigNumberish,
+      name: string,
+      companyName: string,
+      description: string
+    ],
     [bigint],
     "nonpayable"
   >;
@@ -951,12 +958,15 @@ export interface GlintDough extends BaseContract {
   vouchers: TypedContractMethod<
     [arg0: BigNumberish],
     [
-      [string, string, bigint, bigint, boolean] & {
+      [string, string, bigint, bigint, boolean, string, string, string] & {
         token: string;
         collateral_token: string;
         denomination: bigint;
         creationFees: bigint;
         is_active: boolean;
+        name: string;
+        companyName: string;
+        description: string;
       }
     ],
     "view"
@@ -990,7 +1000,14 @@ export interface GlintDough extends BaseContract {
   getFunction(
     nameOrSignature: "addVoucher"
   ): TypedContractMethod<
-    [token: string, denomination: BigNumberish, creationFees: BigNumberish],
+    [
+      token: string,
+      denomination: BigNumberish,
+      creationFees: BigNumberish,
+      name: string,
+      companyName: string,
+      description: string
+    ],
     [bigint],
     "nonpayable"
   >;
@@ -1190,12 +1207,15 @@ export interface GlintDough extends BaseContract {
   ): TypedContractMethod<
     [arg0: BigNumberish],
     [
-      [string, string, bigint, bigint, boolean] & {
+      [string, string, bigint, bigint, boolean, string, string, string] & {
         token: string;
         collateral_token: string;
         denomination: bigint;
         creationFees: bigint;
         is_active: boolean;
+        name: string;
+        companyName: string;
+        description: string;
       }
     ],
     "view"

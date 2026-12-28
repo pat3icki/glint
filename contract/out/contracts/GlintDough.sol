@@ -69,6 +69,9 @@ contract GlintDough is ERC1155, AccessControl, Pausable, ReentrancyGuard {
         uint256 denomination;
         uint256 creationFees;
         bool is_active;
+        string name;
+        string companyName;
+        string description;
     }
 
     /// @notice Collateral token metadata by string key.
@@ -255,11 +258,17 @@ contract GlintDough is ERC1155, AccessControl, Pausable, ReentrancyGuard {
      * @param denomination Collateral amount per voucher (in collateral token decimals).
      * @param creationFees Fee per voucher charged on mint, paid in the collateral token
      *                     (in collateral token decimals). May be zero.
+     * @param name         Human-readable voucher name.
+     * @param companyName  Issuing company name.
+     * @param description  Voucher description/details.
      */
     function addVoucher(
         string memory token,
         uint256 denomination,
-        uint256 creationFees
+        uint256 creationFees,
+        string memory name,
+        string memory companyName,
+        string memory description
     ) external onlyRole(DEFAULT_ADMIN_ROLE) returns (uint256) {
         require(denomination > 0, "Denomination must be greater zero");
 
@@ -274,7 +283,10 @@ contract GlintDough is ERC1155, AccessControl, Pausable, ReentrancyGuard {
             collateral_token: t.smartContract,
             denomination: denomination,
             creationFees: creationFees,
-            is_active: true
+            is_active: true,
+            name: name,
+            companyName: companyName,
+            description: description
         });
 
         emit VoucherAdded(tokenId, t.smartContract, denomination);
