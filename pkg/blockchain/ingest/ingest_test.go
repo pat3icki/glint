@@ -39,6 +39,26 @@ type fakeStore struct {
 	cursorBlock int64
 	cursorHash  string
 	advances    []cursorAdvance
+
+	latest      *int64 // nil means no block is recorded
+	latestCalls int
+	flavourKey  string // defaults to "test"
+}
+
+func (f *fakeStore) GetLatestBlock(context.Context, string) (int64, error) {
+	f.latestCalls++
+	if f.latest == nil {
+		return 0, blockchain.ErrBlockNotFound
+	}
+	return *f.latest, nil
+}
+
+func (f *fakeStore) GetFlavour(context.Context, string) (*blockchain.FlavourDetails, error) {
+	key := f.flavourKey
+	if key == "" {
+		key = "test"
+	}
+	return &blockchain.FlavourDetails{ID: "flavour-uuid", FlavourKey: key}, nil
 }
 
 func (f *fakeStore) GetCursor(context.Context, string, string) (int64, string, error) {
@@ -75,18 +95,27 @@ func (f *fakeStore) SaveEvent(_ context.Context, event *blockchain.DecodedEvent,
 }
 
 type fakePlugin struct {
+	noID    bool
+	address common.Address
 	decode  func(gethtypes.Log) (*blockchain.DecodedEvent, error)
 	project func(*blockchain.DecodedEvent) ([]blockchain.EntityMutation, error)
 }
 
-func (fakePlugin) FlavourKey() string                 { return "test" }
-func (fakePlugin) Network() string                    { return "testnet" }
-func (fakePlugin) ChainID() uint64                    { return 1 }
-func (fakePlugin) DisplayName() string                { return "Test" }
-func (fakePlugin) Description() string                { return "" }
-func (fakePlugin) SchemaVersion() int                 { return 1 }
-func (fakePlugin) ConfigSchema() json.RawMessage      { return json.RawMessage(`{}`) }
-func (fakePlugin) Address() common.Address            { return common.Address{} }
+func (fakePlugin) FlavourKey() string            { return "test" }
+func (fakePlugin) Network() string               { return "testnet" }
+func (fakePlugin) ChainID() uint64               { return 1 }
+func (fakePlugin) DisplayName() string           { return "Test" }
+func (fakePlugin) Description() string           { return "" }
+func (fakePlugin) SchemaVersion() int            { return 1 }
+func (fakePlugin) ConfigSchema() json.RawMessage { return json.RawMessage(`{}`) }
+func (p fakePlugin) Address() common.Address     { return p.address }
+func (p fakePlugin) ID() string {
+	if p.noID {
+		return ""
+	}
+	return "contract-uuid"
+}
+func (fakePlugin) SetID(string)                       {}
 func (fakePlugin) ABI() abi.ABI                       { return abi.ABI{} }
 func (fakePlugin) EventTypes() []blockchain.EventType { return nil }
 func (fakePlugin) EntityTypes() []blockchain.EntityType {
@@ -147,10 +176,10 @@ func TestProcessLogsSkipsPoisonedAndDuplicateEvents(t *testing.T) {
 			}
 		},
 	}
-	idx := New(Config{
-		ContractID: "contract-uuid",
-		FlavourID:  "flavour-uuid",
-	}, plugin, nil, store)
+	idx := New(Config{}, plugin, nil, store)
+	if err := idx.resolveFlavour(context.Background()); err != nil {
+		t.Fatalf("resolveFlavour: %v", err)
+	}
 
 	if err := idx.processLogs(context.Background(), testLogs(5)); err != nil {
 		t.Fatalf("processLogs: %v", err)
@@ -263,10 +292,8 @@ func TestRunOnceCursorUsesBatchEndBlockHash(t *testing.T) {
 		logs:    []gethtypes.Log{testBlockLog(12, 0)},
 	}
 	idx := newIndexer(Config{
-		ContractID:     "contract-uuid",
-		FlavourID:      "flavour-uuid",
 		IndexerName:    "main",
-		StartBlock:     10,
+		StartBlock:     blockPtr(10),
 		BlockBatchSize: 10,
 	}, fakePlugin{}, client, store)
 
@@ -303,10 +330,8 @@ func TestRunOnceCursorHashesEachBatchEndBlock(t *testing.T) {
 		},
 	}
 	idx := newIndexer(Config{
-		ContractID:     "contract-uuid",
-		FlavourID:      "flavour-uuid",
 		IndexerName:    "main",
-		StartBlock:     10,
+		StartBlock:     blockPtr(10),
 		BlockBatchSize: 3,
 	}, fakePlugin{}, client, store)
 
@@ -332,13 +357,12 @@ func TestIndexerStatusLifecycle(t *testing.T) {
 	store := &fakeStore{}
 	client := &fakeRPCClient{latest: header, headers: map[int64]*gethtypes.Header{}}
 	idx := newIndexer(Config{
-		ContractID:  "contract-uuid",
 		IndexerName: "main",
-		StartBlock:  10,
+		StartBlock:  blockPtr(10),
 	}, fakePlugin{}, client, store)
 
 	s := idx.Status()
-	if s.Key != "contract-uuid/main" || s.ContractID != "contract-uuid" || s.IndexerName != "main" {
+	if s.Key != "testnet:0x0000000000000000000000000000000000000000" || s.ContractID != "contract-uuid" || s.IndexerName != "main" {
 		t.Fatalf("initial status identity = %+v", s)
 	}
 	if s.State != StateIdle || s.Runs != 0 || s.LastBlock != 0 {
@@ -365,9 +389,8 @@ func TestIndexerStatusLifecycle(t *testing.T) {
 
 func TestIndexerStatusBackoffAndRecovery(t *testing.T) {
 	idx := newIndexer(Config{
-		ContractID:  "contract-uuid",
 		IndexerName: "main",
-		StartBlock:  0,
+		StartBlock:  blockPtr(0),
 	}, fakePlugin{}, nil, &failingStore{&fakeStore{}})
 
 	for want := 1; want <= 2; want++ {
@@ -406,7 +429,7 @@ func (c *ctxErrClient) HeaderByNumber(ctx context.Context, _ *big.Int) (*gethtyp
 }
 
 func TestIndexerStatusStoppedOnCanceledContext(t *testing.T) {
-	idx := newIndexer(Config{ContractID: "contract-uuid", IndexerName: "main"}, fakePlugin{}, &ctxErrClient{}, &fakeStore{})
+	idx := newIndexer(Config{IndexerName: "main", StartBlock: blockPtr(0)}, fakePlugin{}, &ctxErrClient{}, &fakeStore{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -421,3 +444,76 @@ func TestIndexerStatusStoppedOnCanceledContext(t *testing.T) {
 		t.Fatalf("ConsecutiveFails = %d, want 0 for a shutdown", s.ConsecutiveFails)
 	}
 }
+
+func TestIndexerKeyUsesLowercaseAddress(t *testing.T) {
+	plugin := fakePlugin{address: common.HexToAddress("0x00000000000000000000000000000000000000AB")}
+	idx := New(Config{}, plugin, nil, &fakeStore{})
+	if want := "testnet:0x00000000000000000000000000000000000000ab"; idx.Key() != want {
+		t.Fatalf("Key = %q, want %q", idx.Key(), want)
+	}
+}
+
+func TestRunOnceStartBlock(t *testing.T) {
+	block := func(n int64) *int64 { return &n }
+	tests := []struct {
+		name        string
+		start       *int64
+		store       *fakeStore
+		wantFrom    int64
+		wantLookups int
+	}{
+		{"cursor wins", block(3), &fakeStore{hasCursor: true, cursorBlock: 7}, 8, 0},
+		{"explicit start", block(3), &fakeStore{latest: block(9)}, 3, 0},
+		{"explicit zero", block(0), &fakeStore{latest: block(9)}, 0, 0},
+		{"nil uses store", nil, &fakeStore{latest: block(9)}, 10, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &queryRecorder{fakeRPCClient: fakeRPCClient{latest: testHeader(15)}}
+			idx := newIndexer(Config{StartBlock: tc.start}, fakePlugin{}, client, tc.store)
+			if err := idx.RunOnce(context.Background()); err != nil {
+				t.Fatalf("RunOnce: %v", err)
+			}
+			if client.from != tc.wantFrom || tc.store.latestCalls != tc.wantLookups {
+				t.Fatalf("from = %d, lookups = %d; want %d, %d",
+					client.from, tc.store.latestCalls, tc.wantFrom, tc.wantLookups)
+			}
+		})
+	}
+}
+
+type queryRecorder struct {
+	fakeRPCClient
+	from int64
+}
+
+func (q *queryRecorder) FilterLogs(_ context.Context, f ethereum.FilterQuery) ([]gethtypes.Log, error) {
+	q.from = f.FromBlock.Int64()
+	return nil, nil
+}
+
+func TestRunOnceRejectsBadSetup(t *testing.T) {
+	tests := []struct {
+		name   string
+		plugin fakePlugin
+		store  *fakeStore
+		want   error
+	}{
+		{"missing ID", fakePlugin{noID: true}, &fakeStore{}, blockchain.ErrMissingContractID},
+		{"wrong flavour", fakePlugin{}, &fakeStore{flavourKey: "other"}, blockchain.ErrFlavourMismatch},
+		{"no start block", fakePlugin{}, &fakeStore{}, blockchain.ErrBlockNotFound},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			idx := newIndexer(Config{}, tc.plugin, &fakeRPCClient{latest: testHeader(15)}, tc.store)
+			if err := idx.RunOnce(context.Background()); !errors.Is(err, tc.want) {
+				t.Fatalf("RunOnce error = %v, want %v", err, tc.want)
+			}
+			if len(tc.store.advances) != 0 {
+				t.Fatalf("cursor advanced: %+v", tc.store.advances)
+			}
+		})
+	}
+}
+
+func blockPtr(n int64) *int64 { return &n }

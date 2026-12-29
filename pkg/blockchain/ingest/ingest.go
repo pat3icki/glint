@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"math/big"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,8 @@ import (
 type Store interface {
 	GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error)
 	AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error
+	GetLatestBlock(ctx context.Context, contractID string) (int64, error)
+	GetFlavour(ctx context.Context, contractID string) (*blockchain.FlavourDetails, error)
 	SaveEvent(ctx context.Context, event *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
 }
 
@@ -43,27 +46,29 @@ type rpcClient interface {
 
 // Config holds per-run configuration for the indexer.
 type Config struct {
-	// ContractID is the UUID of the blockchain.contracts row being indexed.
-	ContractID string
-	// FlavourID is the UUID of the blockchain.glint_flavours row.
-	FlavourID string
-	// ContractAddress is the EVM address of the contract being watched.
-	ContractAddress string
 	// IndexerName identifies this indexer instance (used as cursor key).
 	IndexerName string
-	// StartBlock is the block to start from if no cursor exists.
-	StartBlock int64
+	// StartBlock is the block to start from if no cursor exists. When nil,
+	// indexing resumes after Store.GetLatestBlock.
+	StartBlock *int64
 	// BlockBatchSize is the number of blocks fetched per FilterLogs call.
 	// Defaults to 2000 if zero.
 	BlockBatchSize int64
 }
 
-// Indexer runs the ingest pipeline for a single contract.
+// Indexer runs the ingest pipeline for a single contract, identified by its
+// plugin's ID, Network and Address as they are when New is called.
 type Indexer struct {
 	cfg    Config
 	plugin blockchain.Plugin
 	client rpcClient
 	store  Store
+
+	key        string
+	contractID string
+	address    common.Address
+	// flavourID is resolved by the first run; only runs access it.
+	flavourID string
 
 	// mu guards status. RunOnce is the only writer; Status and the manager
 	// may read concurrently.
@@ -80,14 +85,20 @@ func newIndexer(cfg Config, p blockchain.Plugin, c rpcClient, s Store) *Indexer 
 	if cfg.BlockBatchSize == 0 {
 		cfg.BlockBatchSize = 2000
 	}
+	cfg.StartBlock = cloneBlock(cfg.StartBlock)
+	contractID, address := p.ID(), p.Address()
+	key := indexerKey(p.Network(), address)
 	return &Indexer{
-		cfg:    cfg,
-		plugin: p,
-		client: c,
-		store:  s,
+		cfg:        cfg,
+		plugin:     p,
+		client:     c,
+		store:      s,
+		key:        key,
+		contractID: contractID,
+		address:    address,
 		status: Status{
-			Key:         indexerKey(cfg.ContractID, cfg.IndexerName),
-			ContractID:  cfg.ContractID,
+			Key:         key,
+			ContractID:  contractID,
 			IndexerName: cfg.IndexerName,
 			State:       StateIdle,
 		},
@@ -96,17 +107,27 @@ func newIndexer(cfg Config, p blockchain.Plugin, c rpcClient, s Store) *Indexer 
 
 // indexerKey returns the stable identity of an indexer. The manager uses it
 // as map key; it is also reported in Status.Key.
-func indexerKey(contractID, indexerName string) string {
-	return contractID + "/" + indexerName
+func indexerKey(network string, address common.Address) string {
+	return network + ":" + strings.ToLower(address.Hex())
 }
 
-// Key returns the indexer identity: "<contract_id>/<indexer_name>".
-func (idx *Indexer) Key() string {
-	return indexerKey(idx.cfg.ContractID, idx.cfg.IndexerName)
+func cloneBlock(b *int64) *int64 {
+	if b == nil {
+		return nil
+	}
+	v := *b
+	return &v
 }
+
+// Key returns the indexer identity: "<network>:<address>".
+func (idx *Indexer) Key() string { return idx.key }
 
 // Config returns a copy of the indexer's configuration.
-func (idx *Indexer) Config() Config { return idx.cfg }
+func (idx *Indexer) Config() Config {
+	cfg := idx.cfg
+	cfg.StartBlock = cloneBlock(cfg.StartBlock)
+	return cfg
+}
 
 // Status returns a snapshot of the indexer's process state. It is safe to
 // call while RunOnce is executing.
@@ -169,17 +190,22 @@ func (idx *Indexer) RunOnce(ctx context.Context) error {
 }
 
 func (idx *Indexer) runOnce(ctx context.Context) error {
-	cursorBlock := int64(-1)
-	cursorHash := ""
-	var err error
-	cursorBlock, cursorHash, err = idx.store.GetCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName)
-	if err != nil {
-		if !errors.Is(err, blockchain.ErrCursorNotFound) {
-			return fmt.Errorf("ingest: GetCursor: %w", err)
-		}
-		cursorBlock = idx.cfg.StartBlock - 1
-	} else {
+	if err := idx.resolveFlavour(ctx); err != nil {
+		return err
+	}
+	cursorBlock, cursorHash, err := idx.store.GetCursor(ctx, idx.contractID, idx.cfg.IndexerName)
+	switch {
+	case err == nil:
 		idx.observeCursor(cursorBlock, cursorHash)
+	case !errors.Is(err, blockchain.ErrCursorNotFound):
+		return fmt.Errorf("ingest: GetCursor: %w", err)
+	case idx.cfg.StartBlock != nil:
+		cursorBlock = *idx.cfg.StartBlock - 1
+	default:
+		cursorBlock, err = idx.store.GetLatestBlock(ctx, idx.contractID)
+		if err != nil {
+			return fmt.Errorf("ingest: GetLatestBlock: %w", err)
+		}
 	}
 	fromBlock := cursorBlock + 1 // resume from the block after the last processed one
 
@@ -189,11 +215,11 @@ func (idx *Indexer) runOnce(ctx context.Context) error {
 	}
 	latestBlock := header.Number.Int64()
 	if fromBlock > latestBlock {
-		slog.Debug("ingest: nothing to do", "contract", idx.cfg.ContractID, "from", fromBlock, "latest", latestBlock)
+		slog.Debug("ingest: nothing to do", "contract", idx.contractID, "from", fromBlock, "latest", latestBlock)
 		return nil
 	}
 
-	addr := common.HexToAddress(idx.cfg.ContractAddress)
+	addr := idx.address
 	var toBlock int64
 
 	for fromBlock <= latestBlock {
@@ -233,13 +259,34 @@ func (idx *Indexer) runOnce(ctx context.Context) error {
 				return fmt.Errorf("ingest: HeaderByNumber %d: %w", toBlock, err)
 			}
 		}
-		if err := idx.store.AdvanceCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName, toBlock, endHeader.Hash().Hex()); err != nil {
+		if err := idx.store.AdvanceCursor(ctx, idx.contractID, idx.cfg.IndexerName, toBlock, endHeader.Hash().Hex()); err != nil {
 			return fmt.Errorf("ingest: AdvanceCursor: %w", err)
 		}
 		idx.observeCursor(toBlock, endHeader.Hash().Hex())
 
 		fromBlock = toBlock + 1
 	}
+	return nil
+}
+
+// resolveFlavour looks up the contract's flavour once and checks that it
+// matches the plugin.
+func (idx *Indexer) resolveFlavour(ctx context.Context) error {
+	if idx.contractID == "" {
+		return blockchain.ErrMissingContractID
+	}
+	if idx.flavourID != "" {
+		return nil
+	}
+	flavour, err := idx.store.GetFlavour(ctx, idx.contractID)
+	if err != nil {
+		return fmt.Errorf("ingest: GetFlavour: %w", err)
+	}
+	if flavour.FlavourKey != idx.plugin.FlavourKey() {
+		return fmt.Errorf("%w: contract %s is %q, plugin is %q", blockchain.ErrFlavourMismatch,
+			idx.contractID, flavour.FlavourKey, idx.plugin.FlavourKey())
+	}
+	idx.flavourID = flavour.ID
 	return nil
 }
 
@@ -263,8 +310,8 @@ func (idx *Indexer) processLogs(ctx context.Context, logs []ethtypes.Log) error 
 			lg.Error("ingest: decode failed (poisoned event, skipping)", "err", err)
 			continue
 		}
-		event.ContractID = idx.cfg.ContractID
-		event.FlavourID = idx.cfg.FlavourID
+		event.ContractID = idx.contractID
+		event.FlavourID = idx.flavourID
 
 		// Step 2: Project decoded event into entity mutations.
 		mutations, err := idx.plugin.Project(ctx, event)

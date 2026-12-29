@@ -27,7 +27,7 @@ const (
 // Status is a point-in-time snapshot of an Indexer's process state. It is a
 // plain value and is safe to copy, compare and serialise.
 type Status struct {
-	// Key uniquely identifies the indexer: "<contract_id>/<indexer_name>".
+	// Key uniquely identifies the indexer: "<network>:<address>".
 	Key string `json:"key"`
 	// ContractID is the UUID of the contract being indexed.
 	ContractID string `json:"contract_id"`

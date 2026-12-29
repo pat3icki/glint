@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
@@ -44,7 +45,7 @@ func stopManager(t *testing.T, m *Manager) {
 }
 
 func TestManagerLifecycle(t *testing.T) {
-	idx := newIndexer(Config{ContractID: "contract-uuid", IndexerName: "main"}, fakePlugin{}, nil, &fakeStore{})
+	idx := newIndexer(Config{IndexerName: "main"}, fakePlugin{}, nil, &fakeStore{})
 	m := NewManager(ManagerConfig{})
 
 	if err := m.Add(idx); err != nil {
@@ -108,9 +109,8 @@ func TestManagerRunsIndexers(t *testing.T) {
 	store := &fakeStore{}
 	client := &fakeRPCClient{latest: header, headers: map[int64]*gethtypes.Header{}}
 	idx := newIndexer(Config{
-		ContractID:  "contract-uuid",
 		IndexerName: "main",
-		StartBlock:  0,
+		StartBlock:  blockPtr(0),
 	}, fakePlugin{}, client, store)
 
 	m := NewManager(ManagerConfig{PollInterval: 20 * time.Millisecond, MaxConcurrency: 2})
@@ -142,9 +142,8 @@ func TestManagerRunsIndexers(t *testing.T) {
 
 func TestManagerBackoff(t *testing.T) {
 	idx := newIndexer(Config{
-		ContractID:  "contract-uuid",
 		IndexerName: "failing",
-		StartBlock:  0,
+		StartBlock:  blockPtr(0),
 	}, fakePlugin{}, nil, &failingStore{&fakeStore{}})
 
 	m := NewManager(ManagerConfig{
@@ -209,8 +208,9 @@ func TestManagerBoundsConcurrency(t *testing.T) {
 	m := NewManager(ManagerConfig{PollInterval: 15 * time.Millisecond, MaxConcurrency: 1})
 	var keys []string
 	for _, name := range []string{"a", "b"} {
-		idx := newIndexer(Config{ContractID: "contract-uuid", IndexerName: name, StartBlock: 0},
-			plugin, client, &fakeStore{})
+		idx := newIndexer(Config{IndexerName: name, StartBlock: blockPtr(0)},
+			fakePlugin{decode: plugin.decode, address: common.HexToAddress("0x" + name)},
+			client, &fakeStore{})
 		if err := m.Add(idx); err != nil {
 			t.Fatalf("Add: %v", err)
 		}
@@ -255,7 +255,7 @@ func TestManagerStopCancelsInFlightRun(t *testing.T) {
 		headers: map[int64]*gethtypes.Header{},
 		logs:    []gethtypes.Log{testBlockLog(10, 0)},
 	}
-	idx := newIndexer(Config{ContractID: "contract-uuid", IndexerName: "blocked", StartBlock: 0},
+	idx := newIndexer(Config{IndexerName: "blocked", StartBlock: blockPtr(0)},
 		plugin, client, &fakeStore{})
 
 	m := NewManager(ManagerConfig{PollInterval: time.Hour, MaxConcurrency: 1})
