@@ -64,3 +64,32 @@ func (q *Queries) GetCursor(ctx context.Context, arg GetCursorParams) (GetCursor
 	err := row.Scan(&i.LastBlockNumber, &i.LastBlockHash)
 	return i, err
 }
+
+const getLatestBlock = `-- name: GetLatestBlock :one
+SELECT latest.block::bigint AS block
+FROM (
+    SELECT COALESCE(
+        GREATEST(
+            (SELECT MAX(cu.last_block_number)
+             FROM blockchain.event_ingestion_cursors cu
+             WHERE cu.contract_id = c.id),
+            (SELECT MAX(e.block_number) - 1
+             FROM blockchain.contract_events e
+             WHERE e.contract_id = c.id)
+        ),
+        c.deployed_block - 1
+    ) AS block
+    FROM blockchain.contracts c
+    WHERE c.id = $1
+) latest
+WHERE latest.block IS NOT NULL
+`
+
+// The last block already covered for a contract. The newest event block may be
+// only partly saved, so it counts as one block earlier.
+func (q *Queries) GetLatestBlock(ctx context.Context, contractID string) (int64, error) {
+	row := q.db.QueryRow(ctx, getLatestBlock, contractID)
+	var block int64
+	err := row.Scan(&block)
+	return block, err
+}

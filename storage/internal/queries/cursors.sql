@@ -17,3 +17,24 @@ SELECT last_block_number,
 FROM blockchain.event_ingestion_cursors
 WHERE contract_id = sqlc.arg(contract_id)
   AND indexer_name = sqlc.arg(indexer_name);
+
+-- name: GetLatestBlock :one
+-- The last block already covered for a contract. The newest event block may be
+-- only partly saved, so it counts as one block earlier.
+SELECT latest.block::bigint AS block
+FROM (
+    SELECT COALESCE(
+        GREATEST(
+            (SELECT MAX(cu.last_block_number)
+             FROM blockchain.event_ingestion_cursors cu
+             WHERE cu.contract_id = c.id),
+            (SELECT MAX(e.block_number) - 1
+             FROM blockchain.contract_events e
+             WHERE e.contract_id = c.id)
+        ),
+        c.deployed_block - 1
+    ) AS block
+    FROM blockchain.contracts c
+    WHERE c.id = sqlc.arg(contract_id)
+) latest
+WHERE latest.block IS NOT NULL;

@@ -56,6 +56,45 @@ func (q *Queries) GetFlavourByContractAddress(ctx context.Context, arg GetFlavou
 	return i, err
 }
 
+const getFlavourByContractID = `-- name: GetFlavourByContractID :one
+SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+       f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
+FROM blockchain.glint_flavours f
+JOIN blockchain.contracts c ON c.flavour_id = f.id
+WHERE c.id = $1
+`
+
+type GetFlavourByContractIDRow struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       int64
+}
+
+func (q *Queries) GetFlavourByContractID(ctx context.Context, contractID string) (GetFlavourByContractIDRow, error) {
+	row := q.db.QueryRow(ctx, getFlavourByContractID, contractID)
+	var i GetFlavourByContractIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.FlavourKey,
+		&i.DisplayName,
+		&i.Description,
+		&i.Abi,
+		&i.ConfigSchema,
+		&i.SchemaVersion,
+		&i.IsActive,
+		&i.Network,
+		&i.ChainID,
+	)
+	return i, err
+}
+
 const getFlavourByKey = `-- name: GetFlavourByKey :one
 SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id

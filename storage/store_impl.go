@@ -84,6 +84,14 @@ func (s *ingestService) AdvanceCursor(ctx context.Context, contractID, indexerNa
 	return s.client.advanceCursor(ctx, contractID, indexerName, blockNumber, blockHash)
 }
 
+func (s *ingestService) GetFlavour(ctx context.Context, contractID string) (*FlavourDetails, error) {
+	return s.client.getFlavourByContractID(ctx, contractID)
+}
+
+func (s *ingestService) GetLatestBlock(ctx context.Context, contractID string) (int64, error) {
+	return s.client.getLatestBlock(ctx, contractID)
+}
+
 type eventService struct{ client *Store }
 
 func (s *eventService) InsertEvent(ctx context.Context, e *blockchain.DecodedEvent) (int64, error) {
@@ -354,6 +362,40 @@ func (s *Store) getFlavourByContractAddress(ctx context.Context, network, contra
 		return nil, fmt.Errorf("storage: get flavour by contract %s/%s: %w", network, contractAddress, err)
 	}
 	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
+}
+
+func (s *Store) getFlavourByContractID(ctx context.Context, contractID string) (*FlavourDetails, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	if contractID == "" {
+		return nil, errors.New("storage: contract id is required")
+	}
+	row, err := s.q.GetFlavourByContractID(ctx, contractID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("storage: flavour for contract %s: %w", contractID, ErrFlavourNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: get flavour for contract %s: %w", contractID, err)
+	}
+	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
+}
+
+func (s *Store) getLatestBlock(ctx context.Context, contractID string) (int64, error) {
+	if err := s.checkOpen(); err != nil {
+		return 0, err
+	}
+	if contractID == "" {
+		return 0, errors.New("storage: contract id is required")
+	}
+	block, err := s.q.GetLatestBlock(ctx, contractID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("storage: contract %s: %w", contractID, blockchain.ErrBlockNotFound)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("storage: get latest block for contract %s: %w", contractID, err)
+	}
+	return block, nil
 }
 
 func (s *Store) listFlavours(ctx context.Context) ([]FlavourDetails, error) {

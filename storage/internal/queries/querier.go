@@ -16,7 +16,11 @@ type Querier interface {
 	GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error)
 	GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error)
 	GetFlavourByContractAddress(ctx context.Context, arg GetFlavourByContractAddressParams) (GetFlavourByContractAddressRow, error)
+	GetFlavourByContractID(ctx context.Context, contractID string) (GetFlavourByContractIDRow, error)
 	GetFlavourByKey(ctx context.Context, flavourKey string) (GetFlavourByKeyRow, error)
+	// The last block already covered for a contract. The newest event block may be
+	// only partly saved, so it counts as one block earlier.
+	GetLatestBlock(ctx context.Context, contractID string) (int64, error)
 	InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error)
 	ListABISchemas(ctx context.Context, arg ListABISchemasParams) ([]BlockchainFlavourAbiSchema, error)
 	ListABISchemasByFlavour(ctx context.Context, flavour string) ([]BlockchainFlavourAbiSchema, error)

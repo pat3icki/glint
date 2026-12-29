@@ -74,3 +74,10 @@ SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS descr
 FROM blockchain.glint_flavours f
 JOIN blockchain.contracts c ON c.flavour_id = f.id
 WHERE c.evm_network = $1 AND c.evm_contract_address = $2;
+
+-- name: GetFlavourByContractID :one
+SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+       f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
+FROM blockchain.glint_flavours f
+JOIN blockchain.contracts c ON c.flavour_id = f.id
+WHERE c.id = sqlc.arg(contract_id);

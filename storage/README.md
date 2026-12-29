@@ -68,11 +68,15 @@ schemas, err := s.Flavour.ListABISchemas(ctx, "glintdough", "event")
 ```go
 eventID, err := s.Ingest.SaveEvent(ctx, decodedEvent, mutations)
 
+flavour, err := s.Ingest.GetFlavour(ctx, contractID)
+latest, err := s.Ingest.GetLatestBlock(ctx, contractID)
+
 block, hash, err := s.Ingest.GetCursor(ctx, contractID, indexerName)
 err = s.Ingest.AdvanceCursor(ctx, contractID, indexerName, blockNumber, blockHash)
 ```
 
 - `SaveEvent` inserts the event and applies entity mutations atomically in one transaction.
+- `GetLatestBlock` takes the higher of the highest cursor and the newest event block minus one, then falls back to `deployed_block - 1`. It returns `blockchain.ErrBlockNotFound` when none exists.
 - Duplicate events return `blockchain.ErrEventAlreadyIngested`.
 - `storage.IngestService` satisfies `pkg/blockchain/ingest.Store`.
 

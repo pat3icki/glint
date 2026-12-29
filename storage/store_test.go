@@ -74,6 +74,8 @@ func (p testPlugin) Description() string                { return p.description }
 func (p testPlugin) SchemaVersion() int                 { return p.version }
 func (p testPlugin) ConfigSchema() json.RawMessage      { return p.configSchema }
 func (p testPlugin) Address() common.Address            { return common.Address{} }
+func (p testPlugin) ID() string                         { return "" }
+func (p testPlugin) SetID(string)                       {}
 func (p testPlugin) ABI() abi.ABI                       { return abi.ABI{} }
 func (p testPlugin) EventTypes() []blockchain.EventType { return p.events }
 func (p testPlugin) EntityTypes() []blockchain.EntityType {
@@ -968,4 +970,43 @@ func TestStoreConcurrentAccessAndClose(t *testing.T) {
 	if err := s.WithTx(ctx, func(*Store) error { return nil }); err == nil {
 		t.Fatal("WithTx after Close succeeded, want error")
 	}
+}
+
+func TestIngestGetFlavourAndLatestBlock(t *testing.T) {
+	s, ctx := newTestStore(t)
+	flavourID, contractID := setupFlavourAndContract(t, ctx, s)
+
+	flavour, err := s.Ingest.GetFlavour(ctx, contractID)
+	if err != nil || flavour.ID != flavourID || flavour.FlavourKey != testFlavourKey {
+		t.Fatalf("GetFlavour = %+v, %v", flavour, err)
+	}
+	const unknown = "00000000-0000-0000-0000-000000000000"
+	if _, err := s.Ingest.GetFlavour(ctx, unknown); !errors.Is(err, ErrFlavourNotFound) {
+		t.Fatalf("GetFlavour(unknown) error = %v", err)
+	}
+
+	want := func(block int64) {
+		t.Helper()
+		got, err := s.Ingest.GetLatestBlock(ctx, contractID)
+		if err != nil || got != block {
+			t.Fatalf("GetLatestBlock = %d, %v; want %d", got, err, block)
+		}
+	}
+	if _, err := s.Ingest.GetLatestBlock(ctx, contractID); !errors.Is(err, blockchain.ErrBlockNotFound) {
+		t.Fatalf("GetLatestBlock with nothing recorded: error = %v", err)
+	}
+	if _, err := poolOf(t, s).Exec(ctx,
+		`UPDATE blockchain.contracts SET deployed_block = 20 WHERE id = $1`, contractID); err != nil {
+		t.Fatalf("set deployed_block: %v", err)
+	}
+	want(19)
+	// The event is in block 42, which may be only partly saved.
+	if _, err := s.Event.InsertEvent(ctx, testEvent(contractID, flavourID, 0)); err != nil {
+		t.Fatalf("InsertEvent: %v", err)
+	}
+	want(41)
+	if err := s.Ingest.AdvanceCursor(ctx, contractID, "main", 50, testBlockHash); err != nil {
+		t.Fatalf("AdvanceCursor: %v", err)
+	}
+	want(50)
 }

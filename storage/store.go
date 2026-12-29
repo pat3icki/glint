@@ -46,18 +46,7 @@ type Store struct {
 }
 
 // FlavourDetails is the stored metadata for a registered flavour.
-type FlavourDetails struct {
-	ID            string
-	FlavourKey    string
-	DisplayName   string
-	Description   string
-	ABI           json.RawMessage
-	ConfigSchema  json.RawMessage
-	SchemaVersion int32
-	IsActive      bool
-	Network       string
-	ChainID       uint64
-}
+type FlavourDetails = blockchain.FlavourDetails
 
 // FlavourService manages flavour registration and its ABI schemas.
 type FlavourService interface {
@@ -73,6 +62,11 @@ type FlavourService interface {
 
 // IngestService is the persistence boundary consumed by the ingest pipeline.
 type IngestService interface {
+	// GetFlavour returns the flavour of the contract, or ErrFlavourNotFound.
+	GetFlavour(ctx context.Context, contractID string) (*FlavourDetails, error)
+	// GetLatestBlock returns the last block already covered for the contract,
+	// or blockchain.ErrBlockNotFound.
+	GetLatestBlock(ctx context.Context, contractID string) (int64, error)
 	SaveEvent(ctx context.Context, e *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
 	GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error)
 	AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error
