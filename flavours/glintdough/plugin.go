@@ -45,6 +45,7 @@ var pluginFiles embed.FS
 type GlintDoughPlugin struct {
 	mu sync.RWMutex
 
+	id              string
 	abi             abi.ABI
 	address         common.Address
 	network         string
@@ -136,6 +137,20 @@ func (p *GlintDoughPlugin) SetAddress(address common.Address) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.address = address
+}
+
+// ID implements blockchain.Plugin.
+func (p *GlintDoughPlugin) ID() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.id
+}
+
+// SetID implements blockchain.Plugin.
+func (p *GlintDoughPlugin) SetID(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.id = id
 }
 
 func mustReadPluginFile(name string) json.RawMessage {

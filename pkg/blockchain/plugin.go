@@ -31,6 +31,13 @@ type Plugin interface {
 	// Example: "glintdough"
 	FlavourKey() string
 
+	// ID returns the UUID of this contract's row in blockchain.contracts,
+	// or an empty string when it has not been set.
+	ID() string
+
+	// SetID sets the contract row UUID. Call it before creating an indexer.
+	SetID(id string)
+
 	// Network returns the blockchain network name (for example "ethereum").
 	Network() string
 

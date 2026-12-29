@@ -25,6 +25,15 @@ var (
 	// ErrCursorNotFound is returned when there is no cursor row for the given contract+indexer.
 	ErrCursorNotFound = errors.New("blockchain: cursor not found")
 
+	// ErrBlockNotFound is returned when no block is recorded for a contract.
+	ErrBlockNotFound = errors.New("blockchain: no block recorded for contract")
+
+	// ErrMissingContractID is returned when a plugin has no contract ID.
+	ErrMissingContractID = errors.New("blockchain: plugin contract ID is not set")
+
+	// ErrFlavourMismatch is returned when a contract belongs to another flavour.
+	ErrFlavourMismatch = errors.New("blockchain: contract flavour does not match plugin")
+
 	// ErrUnknownMethod is returned when Call cannot find the function in the plugin's ABI.
 	ErrUnknownMethod = errors.New("blockchain: unknown contract method")
 

@@ -79,6 +79,20 @@ type EntityRef struct {
 	EntityKey  string
 }
 
+// FlavourDetails is the stored metadata for a registered flavour.
+type FlavourDetails struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	ABI           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       uint64
+}
+
 // EventType describes a single event that a Plugin can emit.
 type EventType struct {
 	// Name matches flavour_event_types.event_type.

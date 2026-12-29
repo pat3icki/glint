@@ -55,6 +55,8 @@ Every contract family implements `blockchain.Plugin`:
 ```go
 type Plugin interface {
     FlavourKey()    string          // stable DB key, e.g. "glintdough"
+    ID() string                     // contract row UUID
+    SetID(id string)                // call before ingest.New
     DisplayName()   string
     Description()   string
     SchemaVersion() int
@@ -334,17 +336,21 @@ Poll-based indexer. Call `RunOnce` on a ticker; it fetches all new logs since
 the last cursor position and runs the full pipeline.
 
 ```go
+plugin.SetID("uuid-of-contract-row")
+startBlock := int64(18_000_000) // leave StartBlock nil to resume from the store
+
 idx := ingest.New(ingest.Config{
-    ContractID:      "uuid-of-contract-row",
-    FlavourID:       "uuid-of-flavour-row",
-    ContractAddress: "0xabc...",
     IndexerName:     "main",
-    StartBlock:      18_000_000,
+    StartBlock:      &startBlock,
     BlockBatchSize:  2000,       // defaults to 2000 if zero
 }, plugin, client, storeClient)
 
 err := idx.RunOnce(ctx)
 ```
+
+The indexer key is `<network>:<lowercase address>`, so a `Manager` accepts one
+indexer per contract. Use one plugin instance per contract. A run starts from the
+saved cursor, else `StartBlock`, else the block after `Store.GetLatestBlock`.
 
 ---
 

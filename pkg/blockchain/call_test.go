@@ -45,6 +45,8 @@ func (callTestPlugin) Project(context.Context, *DecodedEvent) ([]EntityMutation,
 	return nil, nil
 }
 func (p *callTestPlugin) Address() common.Address { return p.address }
+func (p *callTestPlugin) ID() string              { return "" }
+func (p *callTestPlugin) SetID(string)            {}
 func (p *callTestPlugin) FunctionSchema(method string) json.RawMessage {
 	return p.functionSchemas[method]
 }
