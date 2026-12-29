@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"os"
 	"strings"
 	"sync"
@@ -26,12 +27,13 @@ const (
 	testFlavourKey = "test-flavour"
 	testFlavourID  = "33333333-3333-4333-8333-333333333333"
 	testIssuerID   = "11111111-1111-4111-8111-111111111111"
-	testContractID = "22222222-2222-4222-8222-222222222222"
 	testAddress    = "0x0000000000000000000000000000000000000001"
 	testTxHash     = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	testBlockHash  = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	testTopic0     = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
 )
+
+var testContractID = uuid.MustParse("22222222-2222-4222-8222-222222222222")
 
 type testPlugin struct {
 	key          string
@@ -66,7 +68,8 @@ func newTestPlugin() testPlugin {
 	}
 }
 
-func (p testPlugin) FlavourKey() string                 { return p.key }
+func (p testPlugin) FlavourName() string                { return p.key }
+func (p testPlugin) FlavourKey() string                 { return blockchain.FlavourKey(p.Network(), p.Address()) }
 func (p testPlugin) Network() string                    { return "testnet" }
 func (p testPlugin) ChainID() uint64                    { return 1 }
 func (p testPlugin) DisplayName() string                { return p.displayName }
@@ -74,8 +77,8 @@ func (p testPlugin) Description() string                { return p.description }
 func (p testPlugin) SchemaVersion() int                 { return p.version }
 func (p testPlugin) ConfigSchema() json.RawMessage      { return p.configSchema }
 func (p testPlugin) Address() common.Address            { return common.Address{} }
-func (p testPlugin) ID() string                         { return "" }
-func (p testPlugin) SetID(string)                       {}
+func (p testPlugin) ID() uuid.UUID                      { return uuid.Nil }
+func (p testPlugin) SetID(uuid.UUID)                    {}
 func (p testPlugin) ABI() abi.ABI                       { return abi.ABI{} }
 func (p testPlugin) EventTypes() []blockchain.EventType { return p.events }
 func (p testPlugin) EntityTypes() []blockchain.EntityType {
@@ -167,7 +170,7 @@ func lookupFlavourID(t *testing.T, ctx context.Context, s *Store, key string) st
 	return id
 }
 
-func seedContract(t *testing.T, ctx context.Context, s *Store, flavourID string) string {
+func seedContract(t *testing.T, ctx context.Context, s *Store, flavourID string) uuid.UUID {
 	t.Helper()
 	pool := poolOf(t, s)
 	if _, err := pool.Exec(ctx,
@@ -181,14 +184,14 @@ func seedContract(t *testing.T, ctx context.Context, s *Store, flavourID string)
 		`INSERT INTO blockchain.contracts
 		     (id, issuer_id, flavour_id, name, evm_network, evm_contract_address)
 		 VALUES ($1, $2, $3, $4, $5, $6)`,
-		testContractID, testIssuerID, flavourID, "test", "local", testAddress,
+		testContractID.String(), testIssuerID, flavourID, "test", "local", testAddress,
 	); err != nil {
 		t.Fatalf("seed contract: %v", err)
 	}
 	return testContractID
 }
 
-func testEvent(contractID, flavourID string, logIndex int) *blockchain.DecodedEvent {
+func testEvent(contractID uuid.UUID, flavourID string, logIndex int) *blockchain.DecodedEvent {
 	return &blockchain.DecodedEvent{
 		ContractID:     contractID,
 		FlavourID:      flavourID,
@@ -205,7 +208,7 @@ func testEvent(contractID, flavourID string, logIndex int) *blockchain.DecodedEv
 	}
 }
 
-func setupFlavourAndContract(t *testing.T, ctx context.Context, s *Store) (flavourID, contractID string) {
+func setupFlavourAndContract(t *testing.T, ctx context.Context, s *Store) (flavourID string, contractID uuid.UUID) {
 	t.Helper()
 	if err := s.Flavour.Register(ctx, newTestPlugin()); err != nil {
 		t.Fatalf("RegisterFlavour: %v", err)
@@ -980,7 +983,7 @@ func TestIngestGetFlavourAndLatestBlock(t *testing.T) {
 	if err != nil || flavour.ID != flavourID || flavour.FlavourKey != testFlavourKey {
 		t.Fatalf("GetFlavour = %+v, %v", flavour, err)
 	}
-	const unknown = "00000000-0000-0000-0000-000000000000"
+	unknown := uuid.Nil
 	if _, err := s.Ingest.GetFlavour(ctx, unknown); !errors.Is(err, ErrFlavourNotFound) {
 		t.Fatalf("GetFlavour(unknown) error = %v", err)
 	}

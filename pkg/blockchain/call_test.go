@@ -13,22 +13,32 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/google/uuid"
 )
+
+const callTestFlavourKey = "testnet:0x00000000000000000000000000000000000000aa"
 
 type callTestPlugin struct {
 	address common.Address
 
-	gotMethod string
-	gotParams any
-	calldata  []byte
-	err       error
+	flavourKey string
+	gotMethod  string
+	gotParams  any
+	calldata   []byte
+	err        error
 
 	functionSchemas map[string]json.RawMessage
 }
 
 var _ Plugin = (*callTestPlugin)(nil)
 
-func (callTestPlugin) FlavourKey() string            { return "call-test" }
+func (callTestPlugin) FlavourName() string { return "call-test" }
+func (p *callTestPlugin) FlavourKey() string {
+	if p.flavourKey != "" {
+		return p.flavourKey
+	}
+	return FlavourKey("testnet", p.address)
+}
 func (callTestPlugin) Network() string               { return "testnet" }
 func (callTestPlugin) ChainID() uint64               { return 1 }
 func (callTestPlugin) DisplayName() string           { return "Call test" }
@@ -45,8 +55,8 @@ func (callTestPlugin) Project(context.Context, *DecodedEvent) ([]EntityMutation,
 	return nil, nil
 }
 func (p *callTestPlugin) Address() common.Address { return p.address }
-func (p *callTestPlugin) ID() string              { return "" }
-func (p *callTestPlugin) SetID(string)            {}
+func (p *callTestPlugin) ID() uuid.UUID           { return uuid.Nil }
+func (p *callTestPlugin) SetID(uuid.UUID)         {}
 func (p *callTestPlugin) FunctionSchema(method string) json.RawMessage {
 	return p.functionSchemas[method]
 }
@@ -94,7 +104,7 @@ func TestRegistryCall(t *testing.T) {
 	calldata := []byte{0xde, 0xad, 0xbe, 0xef}
 	output := []byte{0xca, 0xfe}
 
-	p := &callTestPlugin{address: address, calldata: calldata}
+	p := &callTestPlugin{flavourKey: callTestFlavourKey, address: address, calldata: calldata}
 	backend := &callTestBackend{out: output}
 	r := NewRegistry(backend)
 	r.Register(p)
@@ -102,7 +112,7 @@ func TestRegistryCall(t *testing.T) {
 	type ctxKey struct{}
 	ctx := context.WithValue(context.Background(), ctxKey{}, "sentinel")
 	params := []any{"7"}
-	got, err := r.Call(ctx, "call-test", "balanceOf", params)
+	got, err := r.Call(ctx, callTestFlavourKey, "balanceOf", params)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -140,8 +150,8 @@ func TestRegistryCallErrors(t *testing.T) {
 
 	t.Run("nil client", func(t *testing.T) {
 		r := NewRegistry(nil)
-		r.Register(&callTestPlugin{address: address, calldata: []byte{0x01}})
-		_, err := r.Call(context.Background(), "call-test", "paused", nil)
+		r.Register(&callTestPlugin{flavourKey: callTestFlavourKey, address: address, calldata: []byte{0x01}})
+		_, err := r.Call(context.Background(), callTestFlavourKey, "paused", nil)
 		if !errors.Is(err, ErrCallFailed) {
 			t.Fatalf("error = %v, want ErrCallFailed", err)
 		}
@@ -149,8 +159,8 @@ func TestRegistryCallErrors(t *testing.T) {
 
 	t.Run("no plugin address", func(t *testing.T) {
 		r := NewRegistry(backend)
-		r.Register(&callTestPlugin{calldata: []byte{0x01}})
-		_, err := r.Call(context.Background(), "call-test", "paused", nil)
+		r.Register(&callTestPlugin{flavourKey: callTestFlavourKey, calldata: []byte{0x01}})
+		_, err := r.Call(context.Background(), callTestFlavourKey, "paused", nil)
 		if !errors.Is(err, ErrInvalidCallArgs) {
 			t.Fatalf("error = %v, want ErrInvalidCallArgs", err)
 		}
@@ -158,8 +168,8 @@ func TestRegistryCallErrors(t *testing.T) {
 
 	t.Run("plugin encode error", func(t *testing.T) {
 		r := NewRegistry(backend)
-		r.Register(&callTestPlugin{address: address, err: ErrUnknownMethod})
-		_, err := r.Call(context.Background(), "call-test", "nope", nil)
+		r.Register(&callTestPlugin{flavourKey: callTestFlavourKey, address: address, err: ErrUnknownMethod})
+		_, err := r.Call(context.Background(), callTestFlavourKey, "nope", nil)
 		if !errors.Is(err, ErrUnknownMethod) {
 			t.Fatalf("error = %v, want ErrUnknownMethod", err)
 		}
@@ -168,8 +178,8 @@ func TestRegistryCallErrors(t *testing.T) {
 	t.Run("rpc error", func(t *testing.T) {
 		rpcErr := errors.New("node unavailable")
 		r := NewRegistry(&callTestBackend{err: rpcErr})
-		r.Register(&callTestPlugin{address: address, calldata: []byte{0x01}})
-		_, err := r.Call(context.Background(), "call-test", "paused", nil)
+		r.Register(&callTestPlugin{flavourKey: callTestFlavourKey, address: address, calldata: []byte{0x01}})
+		_, err := r.Call(context.Background(), callTestFlavourKey, "paused", nil)
 		if !errors.Is(err, ErrCallFailed) {
 			t.Fatalf("error = %v, want ErrCallFailed", err)
 		}
@@ -197,7 +207,7 @@ func TestRegistryCallValidatesParamsAgainstFunctionSchema(t *testing.T) {
 	r := NewRegistry(&callTestBackend{out: output})
 	r.Register(p)
 
-	got, err := r.Call(context.Background(), "call-test", "balanceOf", []any{"7"})
+	got, err := r.Call(context.Background(), callTestFlavourKey, "balanceOf", []any{"7"})
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -209,7 +219,7 @@ func TestRegistryCallValidatesParamsAgainstFunctionSchema(t *testing.T) {
 	}
 
 	// Compilation is cached; a second call must still validate and execute.
-	if _, err := r.Call(context.Background(), "call-test", "balanceOf", json.RawMessage(`["8"]`)); err != nil {
+	if _, err := r.Call(context.Background(), callTestFlavourKey, "balanceOf", json.RawMessage(`["8"]`)); err != nil {
 		t.Fatalf("second Call: %v", err)
 	}
 	if len(r.schemaCache) != 1 {
@@ -239,7 +249,7 @@ func TestRegistryCallRejectsParamsFailingFunctionSchema(t *testing.T) {
 			r := NewRegistry(&callTestBackend{out: []byte{0x01}})
 			r.Register(p)
 
-			_, err := r.Call(context.Background(), "call-test", "balanceOf", tc.params)
+			_, err := r.Call(context.Background(), callTestFlavourKey, "balanceOf", tc.params)
 			if !errors.Is(err, ErrInvalidCallArgs) {
 				t.Fatalf("Call error = %v, want ErrInvalidCallArgs", err)
 			}
@@ -261,7 +271,7 @@ func TestRegistryCallNilParamsForZeroArgMethod(t *testing.T) {
 	}
 	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
 	r.Register(p)
-	if _, err := r.Call(context.Background(), "call-test", "paused", nil); err != nil {
+	if _, err := r.Call(context.Background(), callTestFlavourKey, "paused", nil); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
 }
@@ -276,7 +286,7 @@ func TestRegistryCallInvalidFunctionSchema(t *testing.T) {
 	r := NewRegistry(&callTestBackend{out: []byte{0x02}})
 	r.Register(p)
 
-	_, err := r.Call(context.Background(), "call-test", "paused", nil)
+	_, err := r.Call(context.Background(), callTestFlavourKey, "paused", nil)
 	if !errors.Is(err, ErrInvalidCallArgs) {
 		t.Fatalf("Call error = %v, want ErrInvalidCallArgs", err)
 	}
@@ -306,7 +316,7 @@ func TestRegistryCallPassesCanonicalParams(t *testing.T) {
 		"big.Int":  []any{max},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := r.Call(context.Background(), "call-test", "f", params); err != nil {
+			if _, err := r.Call(context.Background(), callTestFlavourKey, "f", params); err != nil {
 				t.Fatalf("Call: %v", err)
 			}
 			got, ok := p.gotParams.([]any)
@@ -343,7 +353,7 @@ func BenchmarkRegistryCall(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				if _, err := r.Call(context.Background(), "call-test", "f", params); err != nil {
+				if _, err := r.Call(context.Background(), callTestFlavourKey, "f", params); err != nil {
 					b.Fatal(err)
 				}
 			}

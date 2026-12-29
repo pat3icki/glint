@@ -76,19 +76,19 @@ func (s *ingestService) SaveEvent(ctx context.Context, e *blockchain.DecodedEven
 	return s.client.saveEvent(ctx, e, mutations)
 }
 
-func (s *ingestService) GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error) {
+func (s *ingestService) GetCursor(ctx context.Context, contractID uuid.UUID, indexerName string) (int64, string, error) {
 	return s.client.getCursor(ctx, contractID, indexerName)
 }
 
-func (s *ingestService) AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error {
+func (s *ingestService) AdvanceCursor(ctx context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error {
 	return s.client.advanceCursor(ctx, contractID, indexerName, blockNumber, blockHash)
 }
 
-func (s *ingestService) GetFlavour(ctx context.Context, contractID string) (*FlavourDetails, error) {
+func (s *ingestService) GetFlavour(ctx context.Context, contractID uuid.UUID) (*FlavourDetails, error) {
 	return s.client.getFlavourByContractID(ctx, contractID)
 }
 
-func (s *ingestService) GetLatestBlock(ctx context.Context, contractID string) (int64, error) {
+func (s *ingestService) GetLatestBlock(ctx context.Context, contractID uuid.UUID) (int64, error) {
 	return s.client.getLatestBlock(ctx, contractID)
 }
 
@@ -364,14 +364,14 @@ func (s *Store) getFlavourByContractAddress(ctx context.Context, network, contra
 	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
 }
 
-func (s *Store) getFlavourByContractID(ctx context.Context, contractID string) (*FlavourDetails, error) {
+func (s *Store) getFlavourByContractID(ctx context.Context, contractID uuid.UUID) (*FlavourDetails, error) {
 	if err := s.checkOpen(); err != nil {
 		return nil, err
 	}
-	if contractID == "" {
+	if contractID == uuid.Nil {
 		return nil, errors.New("storage: contract id is required")
 	}
-	row, err := s.q.GetFlavourByContractID(ctx, contractID)
+	row, err := s.q.GetFlavourByContractID(ctx, contractID.String())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("storage: flavour for contract %s: %w", contractID, ErrFlavourNotFound)
 	}
@@ -381,14 +381,14 @@ func (s *Store) getFlavourByContractID(ctx context.Context, contractID string) (
 	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
 }
 
-func (s *Store) getLatestBlock(ctx context.Context, contractID string) (int64, error) {
+func (s *Store) getLatestBlock(ctx context.Context, contractID uuid.UUID) (int64, error) {
 	if err := s.checkOpen(); err != nil {
 		return 0, err
 	}
-	if contractID == "" {
+	if contractID == uuid.Nil {
 		return 0, errors.New("storage: contract id is required")
 	}
-	block, err := s.q.GetLatestBlock(ctx, contractID)
+	block, err := s.q.GetLatestBlock(ctx, contractID.String())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("storage: contract %s: %w", contractID, blockchain.ErrBlockNotFound)
 	}
@@ -431,8 +431,8 @@ func (s *Store) registerFlavour(ctx context.Context, p blockchain.Plugin) error 
 	if p == nil {
 		return errors.New("storage: nil plugin")
 	}
-	if p.FlavourKey() == "" {
-		return errors.New("storage: plugin FlavourKey must not be empty")
+	if p.FlavourName() == "" {
+		return errors.New("storage: plugin FlavourName must not be empty")
 	}
 	if s.tx == nil {
 		return s.WithTx(ctx, func(tx *Store) error {
@@ -440,7 +440,7 @@ func (s *Store) registerFlavour(ctx context.Context, p blockchain.Plugin) error 
 		})
 	}
 
-	flavourKey := p.FlavourKey()
+	flavourKey := p.FlavourName()
 	flavourID := uuid.NewString()
 
 	abiJSON, err := json.Marshal(p.ABI())
@@ -534,7 +534,7 @@ func (s *Store) insertEvent(ctx context.Context, e *blockchain.DecodedEvent) (in
 	}
 
 	id, err := s.q.InsertEvent(ctx, queries.InsertEventParams{
-		ContractID:     e.ContractID,
+		ContractID:     e.ContractID.String(),
 		FlavourID:      e.FlavourID,
 		EventType:      e.EventType,
 		SchemaVersion:  int32(e.SchemaVersion),
@@ -607,7 +607,7 @@ func (s *Store) upsertEntity(ctx context.Context, m *blockchain.EntityMutation) 
 			lastEventID = pgtype.Int8{Int64: m.LastEventID, Valid: true}
 		}
 		if err := s.q.UpsertEntity(ctx, queries.UpsertEntityParams{
-			ContractID:    m.ContractID,
+			ContractID:    m.ContractID.String(),
 			FlavourID:     m.FlavourID,
 			EntityType:    m.EntityType,
 			EntityKey:     m.EntityKey,
@@ -620,7 +620,7 @@ func (s *Store) upsertEntity(ctx context.Context, m *blockchain.EntityMutation) 
 		}
 	case blockchain.OpDelete:
 		if err := s.q.DeleteEntity(ctx, queries.DeleteEntityParams{
-			ContractID: m.ContractID,
+			ContractID: m.ContractID.String(),
 			EntityType: m.EntityType,
 			EntityKey:  m.EntityKey,
 		}); err != nil {
@@ -635,15 +635,19 @@ func (s *Store) upsertEntity(ctx context.Context, m *blockchain.EntityMutation) 
 // GetEntity fetches a single entity snapshot.
 func (s *Store) getEntity(ctx context.Context, ref blockchain.EntityRef) (*blockchain.EntitySnapshot, error) {
 	row, err := s.q.GetEntity(ctx, queries.GetEntityParams{
-		ContractID: ref.ContractID,
+		ContractID: ref.ContractID.String(),
 		EntityType: ref.EntityType,
 		EntityKey:  ref.EntityKey,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storage: GetEntity: %w", err)
 	}
+	contractID, err := uuid.Parse(row.ContractID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: parse entity contract_id: %w", err)
+	}
 	return &blockchain.EntitySnapshot{
-		ContractID:    row.ContractID,
+		ContractID:    contractID,
 		FlavourID:     row.FlavourID,
 		EntityType:    row.EntityType,
 		EntityKey:     row.EntityKey,
@@ -655,9 +659,9 @@ func (s *Store) getEntity(ctx context.Context, ref blockchain.EntityRef) (*block
 }
 
 // AdvanceCursor upserts the ingestion cursor for a contract+indexer pair.
-func (s *Store) advanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error {
+func (s *Store) advanceCursor(ctx context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error {
 	if err := s.q.AdvanceCursor(ctx, queries.AdvanceCursorParams{
-		ContractID:      contractID,
+		ContractID:      contractID.String(),
 		IndexerName:     indexerName,
 		LastBlockNumber: blockNumber,
 		LastBlockHash:   blockHash,
@@ -669,9 +673,9 @@ func (s *Store) advanceCursor(ctx context.Context, contractID, indexerName strin
 
 // GetCursor returns the last ingested block number and hash for a contract+indexer.
 // Returns blockchain.ErrCursorNotFound when no cursor row exists yet.
-func (s *Store) getCursor(ctx context.Context, contractID, indexerName string) (int64, string, error) {
+func (s *Store) getCursor(ctx context.Context, contractID uuid.UUID, indexerName string) (int64, string, error) {
 	row, err := s.q.GetCursor(ctx, queries.GetCursorParams{
-		ContractID:  contractID,
+		ContractID:  contractID.String(),
 		IndexerName: indexerName,
 	})
 	if err != nil {

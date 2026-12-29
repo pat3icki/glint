@@ -26,16 +26,17 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/google/uuid"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
 // Store is the persistence boundary used by Indexer. storage.IngestService implements it.
 type Store interface {
-	GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error)
-	AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error
-	GetLatestBlock(ctx context.Context, contractID string) (int64, error)
-	GetFlavour(ctx context.Context, contractID string) (*blockchain.FlavourDetails, error)
+	GetCursor(ctx context.Context, contractID uuid.UUID, indexerName string) (int64, string, error)
+	AdvanceCursor(ctx context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error
+	GetLatestBlock(ctx context.Context, contractID uuid.UUID) (int64, error)
+	GetFlavour(ctx context.Context, contractID uuid.UUID) (*blockchain.FlavourDetails, error)
 	SaveEvent(ctx context.Context, event *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
 }
 
@@ -65,7 +66,7 @@ type Indexer struct {
 	store  Store
 
 	key        string
-	contractID string
+	contractID uuid.UUID
 	address    common.Address
 	// flavourID is resolved by the first run; only runs access it.
 	flavourID string
@@ -272,7 +273,7 @@ func (idx *Indexer) runOnce(ctx context.Context) error {
 // resolveFlavour looks up the contract's flavour once and checks that it
 // matches the plugin.
 func (idx *Indexer) resolveFlavour(ctx context.Context) error {
-	if idx.contractID == "" {
+	if idx.contractID == uuid.Nil {
 		return blockchain.ErrMissingContractID
 	}
 	if idx.flavourID != "" {
@@ -282,9 +283,9 @@ func (idx *Indexer) resolveFlavour(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("ingest: GetFlavour: %w", err)
 	}
-	if flavour.FlavourKey != idx.plugin.FlavourKey() {
+	if flavour.FlavourKey != idx.plugin.FlavourName() {
 		return fmt.Errorf("%w: contract %s is %q, plugin is %q", blockchain.ErrFlavourMismatch,
-			idx.contractID, flavour.FlavourKey, idx.plugin.FlavourKey())
+			idx.contractID, flavour.FlavourKey, idx.plugin.FlavourName())
 	}
 	idx.flavourID = flavour.ID
 	return nil

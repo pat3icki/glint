@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/google/uuid"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
@@ -40,6 +41,27 @@ func TestAddressAndABI(t *testing.T) {
 
 	if _, ok := p.ABI().Methods["exists"]; !ok {
 		t.Fatal("parsed ABI has no exists method")
+	}
+}
+
+func TestPluginIdentity(t *testing.T) {
+	p := New(&Config{Network: "sepolia", ChainID: 11155111})
+	addr := common.HexToAddress("0x00000000000000000000000000000000000000aB")
+	p.SetAddress(addr)
+
+	if got := p.FlavourName(); got != "glintdough" {
+		t.Fatalf("FlavourName = %q, want glintdough", got)
+	}
+	if want := blockchain.FlavourKey("sepolia", addr); p.FlavourKey() != want {
+		t.Fatalf("FlavourKey = %q, want %q", p.FlavourKey(), want)
+	}
+	if p.ID() != uuid.Nil {
+		t.Fatalf("initial ID = %s, want uuid.Nil", p.ID())
+	}
+	id := uuid.New()
+	p.SetID(id)
+	if p.ID() != id {
+		t.Fatalf("ID = %s, want %s", p.ID(), id)
 	}
 }
 

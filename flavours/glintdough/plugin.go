@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/google/uuid"
 
 	bindings "github.com/pat3icki/glint/contract/out/bindings-go/glintdough"
 	"github.com/pat3icki/glint/pkg/blockchain"
@@ -45,7 +46,7 @@ var pluginFiles embed.FS
 type GlintDoughPlugin struct {
 	mu sync.RWMutex
 
-	id              string
+	id              uuid.UUID
 	abi             abi.ABI
 	address         common.Address
 	network         string
@@ -140,14 +141,14 @@ func (p *GlintDoughPlugin) SetAddress(address common.Address) {
 }
 
 // ID implements blockchain.Plugin.
-func (p *GlintDoughPlugin) ID() string {
+func (p *GlintDoughPlugin) ID() uuid.UUID {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.id
 }
 
 // SetID implements blockchain.Plugin.
-func (p *GlintDoughPlugin) SetID(id string) {
+func (p *GlintDoughPlugin) SetID(id uuid.UUID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.id = id
@@ -161,8 +162,16 @@ func mustReadPluginFile(name string) json.RawMessage {
 	return json.RawMessage(data)
 }
 
-// FlavourKey implements blockchain.Plugin.
-func (p *GlintDoughPlugin) FlavourKey() string { return flavourKey }
+// FlavourName implements blockchain.Plugin.
+func (p *GlintDoughPlugin) FlavourName() string { return flavourKey }
+
+// FlavourKey implements blockchain.Plugin. It is the instance key:
+// {network}:{contract address}.
+func (p *GlintDoughPlugin) FlavourKey() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return blockchain.FlavourKey(p.network, p.address)
+}
 
 // Network implements blockchain.Plugin.
 func (p *GlintDoughPlugin) Network() string {

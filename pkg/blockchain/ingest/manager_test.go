@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/google/uuid"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 // failingStore forces a GetCursor error so RunOnce fails deterministically.
 type failingStore struct{ *fakeStore }
 
-func (s *failingStore) GetCursor(context.Context, string, string) (int64, string, error) {
+func (s *failingStore) GetCursor(context.Context, uuid.UUID, string) (int64, string, error) {
 	return 0, "", errors.New("db down")
 }
 

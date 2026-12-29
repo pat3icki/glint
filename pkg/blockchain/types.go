@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/google/uuid"
 )
 
 // Op describes how an EntityMutation should be applied.
@@ -24,7 +25,7 @@ const (
 // All address/hash fields are stored as lower-case hex strings.
 type DecodedEvent struct {
 	// ContractID is the UUID of the contract row in blockchain.contracts.
-	ContractID string
+	ContractID uuid.UUID
 	// FlavourID is the UUID of the flavour row in blockchain.glint_flavours.
 	FlavourID string
 	// EventType is the name matching a row in blockchain.flavour_event_types.
@@ -49,7 +50,7 @@ type DecodedEvent struct {
 // EntityMutation describes a single write to blockchain.contract_entities.
 type EntityMutation struct {
 	Op            Op
-	ContractID    string
+	ContractID    uuid.UUID
 	FlavourID     string
 	EntityType    string
 	EntityKey     string
@@ -62,7 +63,7 @@ type EntityMutation struct {
 
 // EntitySnapshot is a read-only view of a single blockchain.contract_entities row.
 type EntitySnapshot struct {
-	ContractID    string
+	ContractID    uuid.UUID
 	FlavourID     string
 	EntityType    string
 	EntityKey     string
@@ -74,7 +75,7 @@ type EntitySnapshot struct {
 
 // EntityRef uniquely identifies an entity row.
 type EntityRef struct {
-	ContractID string
+	ContractID uuid.UUID
 	EntityType string
 	EntityKey  string
 }

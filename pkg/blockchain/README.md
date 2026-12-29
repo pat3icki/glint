@@ -54,9 +54,10 @@ Every contract family implements `blockchain.Plugin`:
 
 ```go
 type Plugin interface {
-    FlavourKey()    string          // stable DB key, e.g. "glintdough"
-    ID() string                     // contract row UUID
-    SetID(id string)                // call before ingest.New
+    FlavourName()   string          // family name stored in glint_flavours.flavour_key, e.g. "glintdough"
+    FlavourKey()    string          // instance key "{Network}:{Address}"
+    ID() uuid.UUID                  // contract row UUID
+    SetID(id uuid.UUID)             // call before ingest.New
     DisplayName()   string
     Description()   string
     SchemaVersion() int
@@ -97,8 +98,11 @@ p := glintdough.New()
 p.SetAddress(common.HexToAddress("0xabc..."))
 registry.Register(p)
 
-// Look up a plugin at runtime.
-p, err := registry.Lookup("glintdough")
+// Look up a plugin at runtime by flavour key ("{network}:{address}")
+// or by contract address (ambiguous if the address is registered on
+// multiple networks).
+key := blockchain.FlavourKey("mainnet", p.Address())
+p, err := registry.Lookup(key)
 
 // Iterate all registered plugins (e.g. to seed the DB at startup).
 for _, p := range registry.All() { ... }
@@ -123,10 +127,11 @@ validation. Wide integers must be decimal strings and addresses lowercase
 
 ```go
 // Positional params are validated against the ABI-generated array schema.
-output, err := registry.Call(ctx, "glintdough", "balanceOf", []any{"0xdef...", "7"})
+key := blockchain.FlavourKey("mainnet", common.HexToAddress("0xabc..."))
+output, err := registry.Call(ctx, key, "balanceOf", []any{"0xdef...", "7"})
 if err != nil { return err }
 
-p, err := registry.Lookup("glintdough")
+p, err := registry.Lookup(key)
 if err != nil { return err }
 values, err := p.ABI().Methods["balanceOf"].Outputs.Unpack(output)
 ```
@@ -217,7 +222,7 @@ tests, and `Remove(key)` unregisters an indexer without stopping the others.
 
 | Sentinel | When returned |
 |---|---|
-| `ErrPluginNotFound` | `Lookup` can't find a flavour key |
+| `ErrPluginNotFound` | `Lookup` can't find a flavour key or contract address |
 | `ErrPluginAlreadyRegistered` | `Register` called twice with the same key |
 | `ErrUnknownEvent` | `DecodeEvent` can't match `topic0` |
 | `ErrInvalidData` | Decoded data fails JSON-Schema validation |
@@ -336,7 +341,7 @@ Poll-based indexer. Call `RunOnce` on a ticker; it fetches all new logs since
 the last cursor position and runs the full pipeline.
 
 ```go
-plugin.SetID("uuid-of-contract-row")
+plugin.SetID(uuid.MustParse("22222222-2222-4222-8222-222222222222"))
 startBlock := int64(18_000_000) // leave StartBlock nil to resume from the store
 
 idx := ingest.New(ingest.Config{

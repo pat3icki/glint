@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"math/big"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ type savedCall struct {
 }
 
 type cursorAdvance struct {
-	contractID  string
+	contractID  uuid.UUID
 	indexerName string
 	blockNumber int64
 	blockHash   string
@@ -45,7 +46,7 @@ type fakeStore struct {
 	flavourKey  string // defaults to "test"
 }
 
-func (f *fakeStore) GetLatestBlock(context.Context, string) (int64, error) {
+func (f *fakeStore) GetLatestBlock(context.Context, uuid.UUID) (int64, error) {
 	f.latestCalls++
 	if f.latest == nil {
 		return 0, blockchain.ErrBlockNotFound
@@ -53,7 +54,7 @@ func (f *fakeStore) GetLatestBlock(context.Context, string) (int64, error) {
 	return *f.latest, nil
 }
 
-func (f *fakeStore) GetFlavour(context.Context, string) (*blockchain.FlavourDetails, error) {
+func (f *fakeStore) GetFlavour(context.Context, uuid.UUID) (*blockchain.FlavourDetails, error) {
 	key := f.flavourKey
 	if key == "" {
 		key = "test"
@@ -61,14 +62,14 @@ func (f *fakeStore) GetFlavour(context.Context, string) (*blockchain.FlavourDeta
 	return &blockchain.FlavourDetails{ID: "flavour-uuid", FlavourKey: key}, nil
 }
 
-func (f *fakeStore) GetCursor(context.Context, string, string) (int64, string, error) {
+func (f *fakeStore) GetCursor(context.Context, uuid.UUID, string) (int64, string, error) {
 	if !f.hasCursor {
 		return 0, "", blockchain.ErrCursorNotFound
 	}
 	return f.cursorBlock, f.cursorHash, nil
 }
 
-func (f *fakeStore) AdvanceCursor(_ context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error {
+func (f *fakeStore) AdvanceCursor(_ context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error {
 	f.advances = append(f.advances, cursorAdvance{
 		contractID:  contractID,
 		indexerName: indexerName,
@@ -101,21 +102,27 @@ type fakePlugin struct {
 	project func(*blockchain.DecodedEvent) ([]blockchain.EntityMutation, error)
 }
 
-func (fakePlugin) FlavourKey() string            { return "test" }
+func (fakePlugin) FlavourName() string           { return "test" }
+func (p fakePlugin) FlavourKey() string          { return blockchain.FlavourKey("testnet", p.Address()) }
 func (fakePlugin) Network() string               { return "testnet" }
 func (fakePlugin) ChainID() uint64               { return 1 }
 func (fakePlugin) DisplayName() string           { return "Test" }
 func (fakePlugin) Description() string           { return "" }
 func (fakePlugin) SchemaVersion() int            { return 1 }
 func (fakePlugin) ConfigSchema() json.RawMessage { return json.RawMessage(`{}`) }
-func (p fakePlugin) Address() common.Address     { return p.address }
-func (p fakePlugin) ID() string {
-	if p.noID {
-		return ""
+func (p fakePlugin) Address() common.Address {
+	if p.address == (common.Address{}) {
+		return common.HexToAddress("0xabc")
 	}
-	return "contract-uuid"
+	return p.address
 }
-func (fakePlugin) SetID(string)                       {}
+func (p fakePlugin) ID() uuid.UUID {
+	if p.noID {
+		return uuid.Nil
+	}
+	return uuid.MustParse("11111111-1111-1111-1111-111111111111")
+}
+func (fakePlugin) SetID(uuid.UUID)                    {}
 func (fakePlugin) ABI() abi.ABI                       { return abi.ABI{} }
 func (fakePlugin) EventTypes() []blockchain.EventType { return nil }
 func (fakePlugin) EntityTypes() []blockchain.EntityType {
@@ -191,7 +198,7 @@ func TestProcessLogsSkipsPoisonedAndDuplicateEvents(t *testing.T) {
 		t.Fatalf("saved data = %s, %s", store.saved[0].event.Data, store.saved[1].event.Data)
 	}
 	for _, call := range store.saved {
-		if call.event.ContractID != "contract-uuid" || call.event.FlavourID != "flavour-uuid" {
+		if call.event.ContractID != uuid.MustParse("11111111-1111-1111-1111-111111111111") || call.event.FlavourID != "flavour-uuid" {
 			t.Fatalf("event ids not stamped: %+v", call.event)
 		}
 		if len(call.mutations) != 1 || call.mutations[0].EntityKey != string(call.event.Data) {
@@ -362,7 +369,7 @@ func TestIndexerStatusLifecycle(t *testing.T) {
 	}, fakePlugin{}, client, store)
 
 	s := idx.Status()
-	if s.Key != "testnet:0x0000000000000000000000000000000000000000" || s.ContractID != "contract-uuid" || s.IndexerName != "main" {
+	if s.Key != "testnet:0x0000000000000000000000000000000000000abc" || s.ContractID != uuid.MustParse("11111111-1111-1111-1111-111111111111") || s.IndexerName != "main" {
 		t.Fatalf("initial status identity = %+v", s)
 	}
 	if s.State != StateIdle || s.Runs != 0 || s.LastBlock != 0 {

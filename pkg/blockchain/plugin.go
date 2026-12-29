@@ -14,12 +14,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	gethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/google/uuid"
 
 	"github.com/pat3icki/glint/pkg/blockchain/schema"
 )
@@ -27,16 +29,20 @@ import (
 // Plugin is the interface every smart-contract family must implement.
 // All methods must be safe for concurrent use and must not panic.
 type Plugin interface {
-	// FlavourKey returns the short, stable identifier stored in glint_flavours.flavour_key.
+	// FlavourName returns the family name stored in glint_flavours.flavour_key.
 	// Example: "glintdough"
+	FlavourName() string
+
+	// FlavourKey returns the instance key for this deployed contract:
+	// "{Network}:{Address}" (lowercased 0x address).
 	FlavourKey() string
 
 	// ID returns the UUID of this contract's row in blockchain.contracts,
-	// or an empty string when it has not been set.
-	ID() string
+	// or uuid.Nil when it has not been set.
+	ID() uuid.UUID
 
 	// SetID sets the contract row UUID. Call it before creating an indexer.
-	SetID(id string)
+	SetID(id uuid.UUID)
 
 	// Network returns the blockchain network name (for example "ethereum").
 	Network() string
@@ -98,6 +104,11 @@ type Plugin interface {
 	EncodeTransact(method string, params any) ([]byte, error)
 }
 
+// FlavourKey returns the instance key for a deployed contract.
+func FlavourKey(network string, addr common.Address) string {
+	return network + ":" + strings.ToLower(addr.Hex())
+}
+
 // Registry is the main framework object. It owns the Ethereum client used for
 // contract calls and the set of registered plugins, keyed by FlavourKey.
 type Registry struct {
@@ -123,7 +134,7 @@ func (r *Registry) Client() bind.ContractCaller { return r.client }
 // Register adds p to the registry.
 // It panics if a plugin with the same FlavourKey is already registered.
 func (r *Registry) Register(p Plugin) {
-	key := p.FlavourKey()
+	key := strings.TrimSpace(p.FlavourKey())
 	if key == "" {
 		panic("blockchain: plugin FlavourKey must not be empty")
 	}
@@ -135,15 +146,44 @@ func (r *Registry) Register(p Plugin) {
 	r.plugins[key] = p
 }
 
-// Lookup returns the plugin for the given flavour key, or ErrPluginNotFound.
-func (r *Registry) Lookup(flavourKey string) (Plugin, error) {
+// Lookup returns the plugin for a flavour key ("{network}:{address}") or a
+// contract address. When key contains ":", it is treated as a flavour key;
+// otherwise it is treated as a contract address.
+func (r *Registry) Lookup(key string) (Plugin, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, fmt.Errorf("%w: empty key", ErrPluginNotFound)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	p, ok := r.plugins[flavourKey]
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrPluginNotFound, flavourKey)
+	if strings.Contains(key, ":") {
+		p, ok := r.plugins[key]
+		if !ok {
+			// allow case-insensitive key lookup
+			for k, v := range r.plugins {
+				if strings.EqualFold(k, key) {
+					return v, nil
+				}
+			}
+			return nil, fmt.Errorf("%w: %s", ErrPluginNotFound, key)
+		}
+		return p, nil
 	}
-	return p, nil
+
+	addr := strings.ToLower(key)
+	var found Plugin
+	for _, p := range r.plugins {
+		if strings.ToLower(p.Address().Hex()) == addr {
+			if found != nil {
+				return nil, fmt.Errorf("%w: address %s is ambiguous across networks; use flavour key", ErrPluginNotFound, key)
+			}
+			found = p
+		}
+	}
+	if found == nil {
+		return nil, fmt.Errorf("%w: %s", ErrPluginNotFound, key)
+	}
+	return found, nil
 }
 
 // All returns a snapshot of all registered plugins.

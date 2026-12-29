@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
@@ -63,13 +64,13 @@ type FlavourService interface {
 // IngestService is the persistence boundary consumed by the ingest pipeline.
 type IngestService interface {
 	// GetFlavour returns the flavour of the contract, or ErrFlavourNotFound.
-	GetFlavour(ctx context.Context, contractID string) (*FlavourDetails, error)
+	GetFlavour(ctx context.Context, contractID uuid.UUID) (*FlavourDetails, error)
 	// GetLatestBlock returns the last block already covered for the contract,
 	// or blockchain.ErrBlockNotFound.
-	GetLatestBlock(ctx context.Context, contractID string) (int64, error)
+	GetLatestBlock(ctx context.Context, contractID uuid.UUID) (int64, error)
 	SaveEvent(ctx context.Context, e *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
-	GetCursor(ctx context.Context, contractID, indexerName string) (int64, string, error)
-	AdvanceCursor(ctx context.Context, contractID, indexerName string, blockNumber int64, blockHash string) error
+	GetCursor(ctx context.Context, contractID uuid.UUID, indexerName string) (int64, string, error)
+	AdvanceCursor(ctx context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error
 }
 
 // EventService exposes direct event operations outside the ingest pipeline.

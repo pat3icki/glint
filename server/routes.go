@@ -30,7 +30,7 @@ func (s *Server) listFlavours(c *gin.Context) {
 	all := s.caller.All()
 	out := make([]item, 0, len(all))
 	for _, p := range all {
-		out = append(out, item{Key: p.FlavourKey(), Name: p.DisplayName()})
+		out = append(out, item{Key: p.FlavourName(), Name: p.DisplayName()})
 	}
 	c.JSON(http.StatusOK, out)
 }

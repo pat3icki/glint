@@ -2,7 +2,11 @@
 
 package ingest
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // State describes the lifecycle state of an Indexer process.
 type State string
@@ -30,7 +34,7 @@ type Status struct {
 	// Key uniquely identifies the indexer: "<network>:<address>".
 	Key string `json:"key"`
 	// ContractID is the UUID of the contract being indexed.
-	ContractID string `json:"contract_id"`
+	ContractID uuid.UUID `json:"contract_id"`
 	// IndexerName is the cursor key of this indexer instance.
 	IndexerName string `json:"indexer_name"`
 	// State is the current lifecycle state.
