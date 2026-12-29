@@ -12,6 +12,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getFlavourByContractAddress = `-- name: GetFlavourByContractAddress :one
+SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+       f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
+FROM blockchain.glint_flavours f
+JOIN blockchain.contracts c ON c.flavour_id = f.id
+WHERE c.evm_network = $1 AND c.evm_contract_address = $2
+`
+
+type GetFlavourByContractAddressParams struct {
+	EvmNetwork         string
+	EvmContractAddress string
+}
+
+type GetFlavourByContractAddressRow struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       int64
+}
+
+func (q *Queries) GetFlavourByContractAddress(ctx context.Context, arg GetFlavourByContractAddressParams) (GetFlavourByContractAddressRow, error) {
+	row := q.db.QueryRow(ctx, getFlavourByContractAddress, arg.EvmNetwork, arg.EvmContractAddress)
+	var i GetFlavourByContractAddressRow
+	err := row.Scan(
+		&i.ID,
+		&i.FlavourKey,
+		&i.DisplayName,
+		&i.Description,
+		&i.Abi,
+		&i.ConfigSchema,
+		&i.SchemaVersion,
+		&i.IsActive,
+		&i.Network,
+		&i.ChainID,
+	)
+	return i, err
+}
+
 const getFlavourByKey = `-- name: GetFlavourByKey :one
 SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id
@@ -48,6 +92,57 @@ func (q *Queries) GetFlavourByKey(ctx context.Context, flavourKey string) (GetFl
 		&i.ChainID,
 	)
 	return i, err
+}
+
+const listFlavours = `-- name: ListFlavours :many
+SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+       abi, config_schema, schema_version, is_active, network, chain_id
+FROM blockchain.glint_flavours
+ORDER BY flavour_key
+`
+
+type ListFlavoursRow struct {
+	ID            string
+	FlavourKey    string
+	DisplayName   string
+	Description   string
+	Abi           json.RawMessage
+	ConfigSchema  json.RawMessage
+	SchemaVersion int32
+	IsActive      bool
+	Network       string
+	ChainID       int64
+}
+
+func (q *Queries) ListFlavours(ctx context.Context) ([]ListFlavoursRow, error) {
+	rows, err := q.db.Query(ctx, listFlavours)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFlavoursRow
+	for rows.Next() {
+		var i ListFlavoursRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FlavourKey,
+			&i.DisplayName,
+			&i.Description,
+			&i.Abi,
+			&i.ConfigSchema,
+			&i.SchemaVersion,
+			&i.IsActive,
+			&i.Network,
+			&i.ChainID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertEntityType = `-- name: UpsertEntityType :exec

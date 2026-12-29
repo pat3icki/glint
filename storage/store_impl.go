@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -45,6 +46,14 @@ func (s *flavourService) Get(ctx context.Context, flavourKey string) (*FlavourDe
 	return s.client.getFlavour(ctx, flavourKey)
 }
 
+func (s *flavourService) GetByContractAddress(ctx context.Context, network, contractAddress string) (*FlavourDetails, error) {
+	return s.client.getFlavourByContractAddress(ctx, network, contractAddress)
+}
+
+func (s *flavourService) List(ctx context.Context) ([]FlavourDetails, error) {
+	return s.client.listFlavours(ctx)
+}
+
 func (s *flavourService) UpdateABISchemas(ctx context.Context, schemas []ABISchema) error {
 	return s.client.updateABISchemas(ctx, schemas)
 }
@@ -55,6 +64,10 @@ func (s *flavourService) GetABISchema(ctx context.Context, key ABISchemaKey) (js
 
 func (s *flavourService) ListABISchemas(ctx context.Context, flavour, typ string) ([]ABISchema, error) {
 	return s.client.listABISchemas(ctx, flavour, typ)
+}
+
+func (s *flavourService) ListABISchemasByFlavour(ctx context.Context, flavour string) ([]ABISchema, error) {
+	return s.client.listABISchemasByFlavour(ctx, flavour)
 }
 
 type ingestService struct{ client *Store }
@@ -315,18 +328,62 @@ func (s *Store) getFlavour(ctx context.Context, flavourKey string) (*FlavourDeta
 	if err != nil {
 		return nil, fmt.Errorf("storage: get flavour %q: %w", flavourKey, err)
 	}
+	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
+}
+
+func (s *Store) getFlavourByContractAddress(ctx context.Context, network, contractAddress string) (*FlavourDetails, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	network = strings.TrimSpace(network)
+	contractAddress = strings.ToLower(strings.TrimSpace(contractAddress))
+	if network == "" {
+		return nil, errors.New("storage: network is required")
+	}
+	if contractAddress == "" {
+		return nil, errors.New("storage: contract address is required")
+	}
+	row, err := s.q.GetFlavourByContractAddress(ctx, queries.GetFlavourByContractAddressParams{
+		EvmNetwork:         network,
+		EvmContractAddress: contractAddress,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("storage: flavour for %s/%s: %w", network, contractAddress, ErrFlavourNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: get flavour by contract %s/%s: %w", network, contractAddress, err)
+	}
+	return flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID), nil
+}
+
+func (s *Store) listFlavours(ctx context.Context) ([]FlavourDetails, error) {
+	if err := s.checkOpen(); err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListFlavours(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list flavours: %w", err)
+	}
+	out := make([]FlavourDetails, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *flavourDetailsFromRow(row.ID, row.FlavourKey, row.DisplayName, row.Description, row.Abi, row.ConfigSchema, row.SchemaVersion, row.IsActive, row.Network, row.ChainID))
+	}
+	return out, nil
+}
+
+func flavourDetailsFromRow(id, key, name, description string, abi, configSchema []byte, schemaVersion int32, isActive bool, network string, chainID int64) *FlavourDetails {
 	return &FlavourDetails{
-		ID:            row.ID,
-		FlavourKey:    row.FlavourKey,
-		DisplayName:   row.DisplayName,
-		Description:   row.Description,
-		ABI:           json.RawMessage(row.Abi),
-		ConfigSchema:  json.RawMessage(row.ConfigSchema),
-		SchemaVersion: row.SchemaVersion,
-		IsActive:      row.IsActive,
-		Network:       row.Network,
-		ChainID:       uint64(row.ChainID),
-	}, nil
+		ID:            id,
+		FlavourKey:    key,
+		DisplayName:   name,
+		Description:   description,
+		ABI:           json.RawMessage(cloneRaw(json.RawMessage(abi))),
+		ConfigSchema:  json.RawMessage(cloneRaw(json.RawMessage(configSchema))),
+		SchemaVersion: schemaVersion,
+		IsActive:      isActive,
+		Network:       network,
+		ChainID:       uint64(chainID),
+	}
 }
 func (s *Store) registerFlavour(ctx context.Context, p blockchain.Plugin) error {
 	if p == nil {
@@ -690,6 +747,27 @@ func (s *Store) listABISchemas(ctx context.Context, flavour, typ string) ([]ABIS
 	}
 	if useCache {
 		s.replaceCachedABISchemasIfCurrent(gen, flavour, typ, out)
+	}
+	return out, nil
+}
+
+// ListABISchemasByFlavour returns all ABI schemas for a flavour across all types.
+func (s *Store) listABISchemasByFlavour(ctx context.Context, flavour string) ([]ABISchema, error) {
+	if flavour == "" {
+		return nil, errors.New("storage: abi schema flavour is required")
+	}
+	rows, err := s.q.ListABISchemasByFlavour(ctx, flavour)
+	if err != nil {
+		return nil, fmt.Errorf("storage: ListABISchemasByFlavour: %w", err)
+	}
+	out := make([]ABISchema, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ABISchema{
+			Flavour: row.Flavour,
+			Type:    row.Type,
+			Name:    row.Name,
+			Data:    cloneRaw(row.Data),
+		})
 	}
 	return out, nil
 }

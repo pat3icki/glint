@@ -48,6 +48,8 @@ func (p *callTestPlugin) Address() common.Address { return p.address }
 func (p *callTestPlugin) FunctionSchema(method string) json.RawMessage {
 	return p.functionSchemas[method]
 }
+
+func (p *callTestPlugin) ABISchemas() []ABISchema { return nil }
 func (p *callTestPlugin) EncodeCaller(method string, params any) ([]byte, error) {
 	p.gotMethod = method
 	p.gotParams = params

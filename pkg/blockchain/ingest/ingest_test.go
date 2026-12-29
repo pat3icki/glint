@@ -110,6 +110,7 @@ func (p fakePlugin) Project(_ context.Context, event *blockchain.DecodedEvent) (
 	return p.project(event)
 }
 func (fakePlugin) FunctionSchema(string) json.RawMessage      { return nil }
+func (fakePlugin) ABISchemas() []blockchain.ABISchema         { return nil }
 func (fakePlugin) EncodeCaller(string, any) ([]byte, error)   { return nil, nil }
 func (fakePlugin) EncodeTransact(string, any) ([]byte, error) { return nil, nil }
 
@@ -325,3 +326,4 @@ func TestRunOnceCursorHashesEachBatchEndBlock(t *testing.T) {
 		t.Fatalf("header calls = %v, want [12]", client.headerCalls)
 	}
 }
+

@@ -156,6 +156,59 @@ event idempotently and upserts all entity mutations in the same PostgreSQL trans
 Poisoned logs (decode errors) are logged via `slog` and skipped without failing the
 batch. Already-ingested logs (`ErrEventAlreadyIngested`) are silently skipped.
 
+### Indexer status
+
+Every `Indexer` reports its process state through `Status()`, which returns a
+point-in-time `Status` snapshot:
+
+| Field | Meaning |
+|---|---|
+| `State` | `idle`, `running`, `backoff` or `stopped` |
+| `LastBlock` / `LastBlockHash` | most recent committed cursor |
+| `LastRunAt` / `LastSuccessAt` | start of the current or last run / last successful run |
+| `LastError` / `ConsecutiveFails` | last run error and back-to-back failure count |
+| `Runs` | total `RunOnce` invocations |
+| `Key` | `<contract_id>/<indexer_name>`, also returned by `Indexer.Key()` |
+
+`RunOnce` maintains the snapshot itself: it flips to `running` for the duration
+of the call, back to `idle` on success, to `backoff` on failure, and to
+`stopped` when its context is cancelled. A success clears `LastError` and
+resets `ConsecutiveFails`.
+
+### Manager
+
+`Manager` owns the set of indexers and drives them from a bounded goroutine
+pool (`github.com/panjf2000/ants/v2`). Register indexers with `Add`, call
+`Start` once with the application context, and `Stop` on shutdown:
+
+```go
+m := ingest.NewManager(ingest.ManagerConfig{
+    PollInterval:   15 * time.Second,
+    MaxConcurrency: 8, // ants pool size
+    BackoffBase:    5 * time.Second,
+    BackoffMax:     5 * time.Minute,
+})
+if err := m.Add(idx); err != nil { return err }
+if err := m.Start(ctx); err != nil { return err }
+defer func() {
+    shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+    defer cancel()
+    _ = m.Stop(shutdownCtx)
+}()
+
+for _, s := range m.Statuses() {
+    slog.Info("indexer", "key", s.Key, "state", s.State, "block", s.LastBlock)
+}
+```
+
+One scheduler goroutine wakes on the nearest due time and submits each due
+indexer to the pool. Runs of a single indexer never overlap, and
+`MaxConcurrency` bounds the total number of concurrent runs. Failed runs are
+retried with exponential backoff (`BackoffBase`, doubling up to `BackoffMax`);
+successful runs follow the `PollInterval` cadence. `Status(key)`,
+`Statuses()` and `Lookup(key)` expose the managed set for health endpoints and
+tests, and `Remove(key)` unregisters an indexer without stopping the others.
+
 ---
 
 ## Sentinel errors
@@ -171,6 +224,10 @@ batch. Already-ingested logs (`ErrEventAlreadyIngested`) are silently skipped.
 | `ErrUnknownMethod` | `EncodeCaller` can't find the function in the plugin's ABI |
 | `ErrInvalidCallArgs` | Call params fail schema validation or ABI input checks |
 | `ErrCallFailed` | The underlying `eth_call` or result decoding failed |
+| `ErrIndexerExists` | `Manager.Add` was called twice with the same indexer key |
+| `ErrIndexerNotFound` | `Manager.Lookup`, `Manager.Status` or `Manager.Remove` got an unknown key |
+| `ErrManagerRunning` | `Manager.Start` was called on an already running manager |
+| `ErrNilIndexer` | `Manager.Add` was called with a nil indexer |
 
 All errors are designed for use with `errors.Is`.
 
@@ -260,9 +317,9 @@ Generates draft 2020-12 schemas from a go-ethereum ABI:
 
 ```go
 events, err := abischema.Generate(&contractABI, abischema.EventType,
-	abischema.Options{Flavour: "myflavour"})
+        abischema.Options{Flavour: "myflavour"})
 calls, err := abischema.Generate(&contractABI, abischema.ExternalFunctionType,
-	abischema.Options{Flavour: "myflavour"})
+        abischema.Options{Flavour: "myflavour"})
 ```
 
 `EventType` describes the decoded `Data` object of each event;

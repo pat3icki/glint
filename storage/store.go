@@ -63,9 +63,12 @@ type FlavourDetails struct {
 type FlavourService interface {
 	Register(ctx context.Context, p blockchain.Plugin) error
 	Get(ctx context.Context, flavourKey string) (*FlavourDetails, error)
+	GetByContractAddress(ctx context.Context, network, contractAddress string) (*FlavourDetails, error)
+	List(ctx context.Context) ([]FlavourDetails, error)
 	UpdateABISchemas(ctx context.Context, schemas []ABISchema) error
 	GetABISchema(ctx context.Context, key ABISchemaKey) (json.RawMessage, error)
 	ListABISchemas(ctx context.Context, flavour, typ string) ([]ABISchema, error)
+	ListABISchemasByFlavour(ctx context.Context, flavour string) ([]ABISchema, error)
 }
 
 // IngestService is the persistence boundary consumed by the ingest pipeline.

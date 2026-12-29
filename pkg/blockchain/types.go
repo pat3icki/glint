@@ -107,6 +107,15 @@ type EntityType struct {
 	SchemaVersion int
 }
 
+// ABISchema is a generated JSON Schema document for a flavour ABI item.
+// It is suitable for registration in storage (flavour_abi_schemas).
+type ABISchema struct {
+	Flavour string          // flavour key
+	Type    string          // "event", "function", or "error"
+	Name    string          // ABI item name
+	Data    json.RawMessage // draft 2020-12 JSON Schema object
+}
+
 type OUTPUT_TYPE uint
 
 const (

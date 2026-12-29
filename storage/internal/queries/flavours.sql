@@ -61,3 +61,16 @@ ON CONFLICT (flavour_id, entity_type) DO UPDATE SET
     description    = EXCLUDED.description,
     state_schema   = EXCLUDED.state_schema,
     schema_version = EXCLUDED.schema_version;
+
+-- name: ListFlavours :many
+SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+       abi, config_schema, schema_version, is_active, network, chain_id
+FROM blockchain.glint_flavours
+ORDER BY flavour_key;
+
+-- name: GetFlavourByContractAddress :one
+SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+       f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
+FROM blockchain.glint_flavours f
+JOIN blockchain.contracts c ON c.flavour_id = f.id
+WHERE c.evm_network = $1 AND c.evm_contract_address = $2;

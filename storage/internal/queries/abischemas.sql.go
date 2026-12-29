@@ -66,6 +66,38 @@ func (q *Queries) ListABISchemas(ctx context.Context, arg ListABISchemasParams) 
 	return items, nil
 }
 
+const listABISchemasByFlavour = `-- name: ListABISchemasByFlavour :many
+SELECT flavour, type, name, data
+FROM blockchain.flavour_abi_schemas
+WHERE flavour = $1
+ORDER BY type, name
+`
+
+func (q *Queries) ListABISchemasByFlavour(ctx context.Context, flavour string) ([]BlockchainFlavourAbiSchema, error) {
+	rows, err := q.db.Query(ctx, listABISchemasByFlavour, flavour)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BlockchainFlavourAbiSchema
+	for rows.Next() {
+		var i BlockchainFlavourAbiSchema
+		if err := rows.Scan(
+			&i.Flavour,
+			&i.Type,
+			&i.Name,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertABISchema = `-- name: UpsertABISchema :exec
 INSERT INTO blockchain.flavour_abi_schemas (flavour, type, name, data)
 VALUES ($1, $2, $3, $4)

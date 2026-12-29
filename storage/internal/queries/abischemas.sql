@@ -14,3 +14,9 @@ SELECT flavour, type, name, data
 FROM blockchain.flavour_abi_schemas
 WHERE flavour = $1 AND type = $2
 ORDER BY name;
+
+-- name: ListABISchemasByFlavour :many
+SELECT flavour, type, name, data
+FROM blockchain.flavour_abi_schemas
+WHERE flavour = $1
+ORDER BY type, name;

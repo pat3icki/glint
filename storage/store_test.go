@@ -86,6 +86,7 @@ func (p testPlugin) Project(context.Context, *blockchain.DecodedEvent) ([]blockc
 	return nil, nil
 }
 func (p testPlugin) FunctionSchema(string) json.RawMessage      { return nil }
+func (p testPlugin) ABISchemas() []blockchain.ABISchema         { return nil }
 func (p testPlugin) EncodeCaller(string, any) ([]byte, error)   { return nil, nil }
 func (p testPlugin) EncodeTransact(string, any) ([]byte, error) { return nil, nil }
 

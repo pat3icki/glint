@@ -65,6 +65,10 @@ type Plugin interface {
 	// EntityTypes returns metadata for every derived-state object this flavour maintains.
 	EntityTypes() []EntityType
 
+	// ABISchemas returns generated ABI JSON Schemas (event/function/error)
+	// for this flavour, suitable for registration in storage.
+	ABISchemas() []ABISchema
+
 	// DecodeEvent translates a raw EVM log into a DecodedEvent.
 	// It returns [ErrUnknownEvent] if the log's topic0 does not match any event type.
 	// Poisoned / malformed logs should return an error; the ingest pipeline will skip them.
