@@ -327,3 +327,97 @@ func TestRunOnceCursorHashesEachBatchEndBlock(t *testing.T) {
 	}
 }
 
+func TestIndexerStatusLifecycle(t *testing.T) {
+	header := testHeader(15)
+	store := &fakeStore{}
+	client := &fakeRPCClient{latest: header, headers: map[int64]*gethtypes.Header{}}
+	idx := newIndexer(Config{
+		ContractID:  "contract-uuid",
+		IndexerName: "main",
+		StartBlock:  10,
+	}, fakePlugin{}, client, store)
+
+	s := idx.Status()
+	if s.Key != "contract-uuid/main" || s.ContractID != "contract-uuid" || s.IndexerName != "main" {
+		t.Fatalf("initial status identity = %+v", s)
+	}
+	if s.State != StateIdle || s.Runs != 0 || s.LastBlock != 0 {
+		t.Fatalf("initial status = %+v, want idle with no runs", s)
+	}
+
+	if err := idx.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	s = idx.Status()
+	if s.State != StateIdle || s.Runs != 1 {
+		t.Fatalf("status after run = %+v, want idle with one run", s)
+	}
+	if s.LastBlock != 15 || s.LastBlockHash != header.Hash().Hex() {
+		t.Fatalf("status cursor = %+v, want block 15 with its hash", s)
+	}
+	if s.LastRunAt.IsZero() || s.LastSuccessAt.IsZero() {
+		t.Fatalf("status timestamps not recorded: %+v", s)
+	}
+	if s.LastError != "" || s.ConsecutiveFails != 0 {
+		t.Fatalf("status after success = %+v, want clean", s)
+	}
+}
+
+func TestIndexerStatusBackoffAndRecovery(t *testing.T) {
+	idx := newIndexer(Config{
+		ContractID:  "contract-uuid",
+		IndexerName: "main",
+		StartBlock:  0,
+	}, fakePlugin{}, nil, &failingStore{&fakeStore{}})
+
+	for want := 1; want <= 2; want++ {
+		if err := idx.RunOnce(context.Background()); err == nil {
+			t.Fatal("RunOnce with failing store: want error")
+		}
+		s := idx.Status()
+		if s.State != StateBackoff {
+			t.Fatalf("state after failure = %s, want backoff", s.State)
+		}
+		if s.ConsecutiveFails != want {
+			t.Fatalf("ConsecutiveFails = %d, want %d", s.ConsecutiveFails, want)
+		}
+		if s.LastError == "" {
+			t.Fatal("LastError is empty after a failed run")
+		}
+	}
+
+	// Swap in healthy dependencies; the next success must clear the failure state.
+	idx.store = &fakeStore{}
+	idx.client = &fakeRPCClient{latest: testHeader(10), headers: map[int64]*gethtypes.Header{}}
+	if err := idx.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce after recovery: %v", err)
+	}
+	s := idx.Status()
+	if s.State != StateIdle || s.ConsecutiveFails != 0 || s.LastError != "" {
+		t.Fatalf("status after recovery = %+v, want idle and clean", s)
+	}
+}
+
+// ctxErrClient fails every header request with the context's error.
+type ctxErrClient struct{ fakeRPCClient }
+
+func (c *ctxErrClient) HeaderByNumber(ctx context.Context, _ *big.Int) (*gethtypes.Header, error) {
+	return nil, ctx.Err()
+}
+
+func TestIndexerStatusStoppedOnCanceledContext(t *testing.T) {
+	idx := newIndexer(Config{ContractID: "contract-uuid", IndexerName: "main"}, fakePlugin{}, &ctxErrClient{}, &fakeStore{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := idx.RunOnce(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunOnce error = %v, want context.Canceled", err)
+	}
+	s := idx.Status()
+	if s.State != StateStopped {
+		t.Fatalf("state after cancellation = %s, want stopped", s.State)
+	}
+	if s.ConsecutiveFails != 0 {
+		t.Fatalf("ConsecutiveFails = %d, want 0 for a shutdown", s.ConsecutiveFails)
+	}
+}

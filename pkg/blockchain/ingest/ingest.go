@@ -18,6 +18,8 @@ import (
 	"log/slog"
 	"math/big"
 	"sort"
+	"sync"
+	"time"
 
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
@@ -62,6 +64,11 @@ type Indexer struct {
 	plugin blockchain.Plugin
 	client rpcClient
 	store  Store
+
+	// mu guards status. RunOnce is the only writer; Status and the manager
+	// may read concurrently.
+	mu     sync.Mutex
+	status Status
 }
 
 // New creates a new Indexer backed by the given Ethereum client.
@@ -73,22 +80,108 @@ func newIndexer(cfg Config, p blockchain.Plugin, c rpcClient, s Store) *Indexer 
 	if cfg.BlockBatchSize == 0 {
 		cfg.BlockBatchSize = 2000
 	}
-	return &Indexer{cfg: cfg, plugin: p, client: c, store: s}
+	return &Indexer{
+		cfg:    cfg,
+		plugin: p,
+		client: c,
+		store:  s,
+		status: Status{
+			Key:         indexerKey(cfg.ContractID, cfg.IndexerName),
+			ContractID:  cfg.ContractID,
+			IndexerName: cfg.IndexerName,
+			State:       StateIdle,
+		},
+	}
+}
+
+// indexerKey returns the stable identity of an indexer. The manager uses it
+// as map key; it is also reported in Status.Key.
+func indexerKey(contractID, indexerName string) string {
+	return contractID + "/" + indexerName
+}
+
+// Key returns the indexer identity: "<contract_id>/<indexer_name>".
+func (idx *Indexer) Key() string {
+	return indexerKey(idx.cfg.ContractID, idx.cfg.IndexerName)
+}
+
+// Config returns a copy of the indexer's configuration.
+func (idx *Indexer) Config() Config { return idx.cfg }
+
+// Status returns a snapshot of the indexer's process state. It is safe to
+// call while RunOnce is executing.
+func (idx *Indexer) Status() Status {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return idx.status
+}
+
+// beginRun records the start of a run.
+func (idx *Indexer) beginRun() {
+	now := time.Now()
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	idx.status.State = StateRunning
+	idx.status.Runs++
+	idx.status.LastRunAt = now
+}
+
+// endRun records the outcome of a run. A cancelled context is a shutdown,
+// not a failure, so it does not count towards ConsecutiveFails.
+func (idx *Indexer) endRun(err error) {
+	now := time.Now()
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if err == nil {
+		idx.status.State = StateIdle
+		idx.status.LastSuccessAt = now
+		idx.status.LastError = ""
+		idx.status.ConsecutiveFails = 0
+		return
+	}
+	idx.status.LastError = err.Error()
+	if errors.Is(err, context.Canceled) {
+		idx.status.State = StateStopped
+		return
+	}
+	idx.status.State = StateBackoff
+	idx.status.ConsecutiveFails++
+}
+
+// observeCursor records the latest committed cursor block.
+func (idx *Indexer) observeCursor(block int64, hash string) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if block >= idx.status.LastBlock {
+		idx.status.LastBlock = block
+		idx.status.LastBlockHash = hash
+	}
 }
 
 // RunOnce fetches all new logs up to the current chain head and processes them.
-// It is safe to call repeatedly (poll-based indexing).
+// It is safe to call repeatedly (poll-based indexing). The indexer's Status
+// reflects the run while it executes and its outcome afterwards.
 func (idx *Indexer) RunOnce(ctx context.Context) error {
-	fromBlock, _, err := idx.store.GetCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName)
+	idx.beginRun()
+	err := idx.runOnce(ctx)
+	idx.endRun(err)
+	return err
+}
+
+func (idx *Indexer) runOnce(ctx context.Context) error {
+	cursorBlock := int64(-1)
+	cursorHash := ""
+	var err error
+	cursorBlock, cursorHash, err = idx.store.GetCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName)
 	if err != nil {
-		if errors.Is(err, blockchain.ErrCursorNotFound) {
-			fromBlock = idx.cfg.StartBlock
-		} else {
+		if !errors.Is(err, blockchain.ErrCursorNotFound) {
 			return fmt.Errorf("ingest: GetCursor: %w", err)
 		}
+		cursorBlock = idx.cfg.StartBlock - 1
 	} else {
-		fromBlock++ // resume from the block after the last processed one
+		idx.observeCursor(cursorBlock, cursorHash)
 	}
+	fromBlock := cursorBlock + 1 // resume from the block after the last processed one
 
 	header, err := idx.client.HeaderByNumber(ctx, nil)
 	if err != nil {
@@ -143,6 +236,7 @@ func (idx *Indexer) RunOnce(ctx context.Context) error {
 		if err := idx.store.AdvanceCursor(ctx, idx.cfg.ContractID, idx.cfg.IndexerName, toBlock, endHeader.Hash().Hex()); err != nil {
 			return fmt.Errorf("ingest: AdvanceCursor: %w", err)
 		}
+		idx.observeCursor(toBlock, endHeader.Hash().Hex())
 
 		fromBlock = toBlock + 1
 	}
