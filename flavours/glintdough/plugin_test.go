@@ -66,7 +66,7 @@ func TestPluginIdentity(t *testing.T) {
 }
 
 func TestConcurrentAccess(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {

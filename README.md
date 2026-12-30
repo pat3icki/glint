@@ -151,6 +151,27 @@ glint/
 | Redemption | `redeem`, `redeemTo` |
 | Administration | `setFeesAddress`, `pause`, `unpause`, `grantMinterRole` |
 
+### Minting via `Deployer`
+
+`flavours/glintdough.Deployer` implements `simulated.Flavour` and drives the full on-chain flow:
+
+1. `Depolyed` deploys the contract with `DeployConstructor` (metadata URI and fees address, defaulting to the transactor's address) and returns the plugin and deployment transaction.
+2. `AddCollateralToken(key, addr, symbol, decimals)` idempotently registers the ERC-20 collateral (`addCollateralToken`) and creates a voucher type (`addVoucher`) backed by it, with denomination `100 × 10^decimals` and creation fees `1 × 10^decimals`; the new token ID is recorded in `Deployer.TokenID`.
+3. `Mint(quantity, recipients)` grants `MINTER_ROLE`, approves the collateral ERC-20 for `(denomination + creationFees) × quantity × len(recipients)`, and calls `mint` once per recipient (`mintBatch` accepts only one `to`). Set `Commit` (or call `SetCommit`) to `backend.Commit` when using a simulated backend so dependent transactions are mined before the next call reads state.
+
+```go
+d := &glintdough.Deployer{
+	Transact:    auth,
+	Client:      client,
+	Constructor: glintdough.DeployConstructor{URI: "ipfs://glintdough"},
+	Commit:      func() error { backend.Commit(); return nil },
+}
+_, deployTx, err := d.Depolyed()
+// mine deployTx, then:
+err = d.AddCollateralToken("USDC", usdc, "USDC", 6)
+err = d.Mint(big.NewInt(2), []common.Address{recipient1, recipient2})
+```
+
 The contract emits 18 events covering collateral registration, voucher creation and toggling, minting, redemption, transfers, role changes, pausing and metadata URIs. The plugin projects these into eight derived entity types, including `voucher`, `voucher_balance`, `collateral_token` and `role_assignment`.
 
 See [`pkg/blockchain/README.md`](pkg/blockchain/README.md) for the full event and entity catalogue.

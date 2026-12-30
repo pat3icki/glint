@@ -4,6 +4,7 @@ package glintdough
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -13,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 
+	"github.com/pat3icki/glint/flavours/simulated"
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
@@ -20,10 +22,20 @@ const callContractAddress = "0x00000000000000000000000000000000000000aa"
 
 var _ blockchain.Plugin = (*GlintDoughPlugin)(nil)
 
-func newCallTestPlugin() *GlintDoughPlugin {
-	p := New(nil)
-	p.SetAddress(common.HexToAddress(callContractAddress))
-	return p
+func newCallTestPlugin(t *testing.T) (*GlintDoughPlugin, *simulated.Wallets) {
+	deployer := new(Deployer)
+	deployer.Constructor = DeployConstructor{
+		URI: "ipfs://glintdough",
+	}
+	cfg := &simulated.Config{
+		Log:     t,
+		Flavour: deployer,
+		Wallets: simulated.DefaultWallets(),
+	}
+
+	simulated.New(context.Background(), cfg)
+	w, _ := cfg.Wallets()
+	return deployer.Glint, w
 }
 
 func testMethod(t *testing.T, p *GlintDoughPlugin, name string) abi.Method {
@@ -55,7 +67,7 @@ func assertCalldata(t *testing.T, got, want []byte) {
 }
 
 func TestCallPositionalArgs(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	account := "0x0000000000000000000000000000000000000002"
 	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), big.NewInt(42))
 
@@ -67,7 +79,7 @@ func TestCallPositionalArgs(t *testing.T) {
 }
 
 func TestCallNamedArgs(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	want := wantCallData(t, p, "exists", "gold-card")
 
 	got, err := p.EncodeCaller("exists", map[string]any{"key": "gold-card"})
@@ -78,7 +90,7 @@ func TestCallNamedArgs(t *testing.T) {
 }
 
 func TestCallRawJSONArgs(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	want := wantCallData(t, p, "exists", "gold-card")
 
 	got, err := p.EncodeCaller("exists", json.RawMessage(`{"key":"gold-card"}`))
@@ -89,7 +101,7 @@ func TestCallRawJSONArgs(t *testing.T) {
 }
 
 func TestCallTypedParams(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	account := common.HexToAddress("0x0000000000000000000000000000000000000002")
 	want := wantCallData(t, p, "balanceOf", account, big.NewInt(42))
 
@@ -101,7 +113,7 @@ func TestCallTypedParams(t *testing.T) {
 }
 
 func TestCallNoArgs(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	want := wantCallData(t, p, "paused")
 
 	got, err := p.EncodeCaller("paused", nil)
@@ -112,7 +124,7 @@ func TestCallNoArgs(t *testing.T) {
 }
 
 func TestCallArrayArgs(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	accounts := []common.Address{
 		common.HexToAddress("0x0000000000000000000000000000000000000002"),
 		common.HexToAddress("0x0000000000000000000000000000000000000003"),
@@ -134,7 +146,7 @@ func TestCallArrayArgs(t *testing.T) {
 }
 
 func TestCallFixedBytes(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	role := "0x" + strings.Repeat("ab", 32)
 	want := wantCallData(t, p, "getRoleAdmin", common.HexToHash(role))
 
@@ -146,7 +158,7 @@ func TestCallFixedBytes(t *testing.T) {
 }
 
 func TestCallUnknownMethod(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	_, err := p.EncodeCaller("verifyCardAuthenticity", nil)
 	if !errors.Is(err, blockchain.ErrUnknownMethod) {
 		t.Fatalf("error = %v, want ErrUnknownMethod", err)
@@ -169,7 +181,7 @@ func TestCallInvalidArgs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newCallTestPlugin()
+			p, _ := newCallTestPlugin(t)
 			_, err := p.EncodeCaller(tc.method, tc.params)
 			if !errors.Is(err, blockchain.ErrInvalidCallArgs) {
 				t.Fatalf("error = %v, want ErrInvalidCallArgs", err)
@@ -181,7 +193,7 @@ func TestCallInvalidArgs(t *testing.T) {
 // Canonical params (as produced by blockchain.Registry.Call) must encode to the
 // same calldata as every other accepted spelling of the same call.
 func TestCallCanonicalParamsMatchOtherForms(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	account := "0x0000000000000000000000000000000000000002"
 	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), big.NewInt(42))
 
@@ -206,7 +218,7 @@ func TestCallCanonicalParamsMatchOtherForms(t *testing.T) {
 }
 
 func TestCallCanonicalLargeUint256(t *testing.T) {
-	p := newCallTestPlugin()
+	p, _ := newCallTestPlugin(t)
 	account := "0x0000000000000000000000000000000000000002"
 	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
 	want := wantCallData(t, p, "balanceOf", common.HexToAddress(account), max)
