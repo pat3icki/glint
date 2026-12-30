@@ -26,8 +26,9 @@ into its own self-contained sub-package.
         └── config_schema.json
 ```
 
-EVM RPC access uses go-ethereum's `ethclient.Client` directly; there is no
-chain wrapper package.
+EVM RPC access uses go-ethereum's `bind.ContractBackend` interface (satisfied
+by `*ethclient.Client` and by simulated backend clients); there is no chain
+wrapper package.
 
 ### Import rules
 
@@ -35,7 +36,7 @@ chain wrapper package.
 |---|---|---|
 | `blockchain` | stdlib, go-ethereum types, leaf `schema` package | Any other sub-package |
 | `blockchain/schema` | stdlib, jsonschema/v6 | Any other framework package |
-| `blockchain/ingest` | `blockchain`, `ethclient` | `storage`, sibling plugins |
+| `blockchain/ingest` | `blockchain`, `accounts/abi/bind` | `storage`, sibling plugins |
 | `storage` | `blockchain`, `storage/internal/queries`, pgx | `ingest`, `schema`, sibling plugins |
 | `storage/internal/queries` | stdlib, pgx (sqlc generated) | All application packages |
 | `glintdough` | `blockchain`, go-ethereum | Any sibling plugin |
@@ -110,7 +111,9 @@ for _, p := range registry.All() { ... }
 
 `Register` panics on duplicate keys. There are no package-level registration
 globals — every operation goes through the `Registry` instance. The same
-`*ethclient.Client` is passed to `ingest.New`; no wrapper is involved.
+Any `bind.ContractBackend` (for example `*ethclient.Client` or
+`simulated.NewBackend(...).Client()`) can be passed to `ingest.New`; no wrapper
+is involved.
 
 ### Contract calls
 
@@ -447,7 +450,7 @@ owned by the registry.
 - `context.Context` is the first argument of every method that may block.
 - `log/slog` for structured logging — no `fmt.Println` or `log.Printf`.
 - Sentinel errors only — no ad-hoc `errors.New` outside `errors.go`.
-- No raw SQL outside `storage/internal/queries` (schema DDL lives in `storage/migrations`). All database access goes through `storage.Store`; EVM RPC calls go through `ethclient.Client` directly.
+- No raw SQL outside `storage/internal/queries` (schema DDL lives in `storage/migrations`). All database access goes through `storage.Store`; EVM RPC calls go through `bind.ContractBackend`.
 - No `panic` outside `Register` (duplicate key) and parsing baked-in assets in
   `New`. Registration is explicit in `server`, never an `init()` side effect.
 

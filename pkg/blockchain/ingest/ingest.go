@@ -23,9 +23,9 @@ import (
 	"time"
 
 	ethereum "github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/google/uuid"
 
 	"github.com/pat3icki/glint/pkg/blockchain"
@@ -78,7 +78,7 @@ type Indexer struct {
 }
 
 // New creates a new Indexer backed by the given Ethereum client.
-func New(cfg Config, p blockchain.Plugin, c *ethclient.Client, s Store) *Indexer {
+func New(cfg Config, p blockchain.Plugin, c bind.ContractBackend, s Store) *Indexer {
 	return newIndexer(cfg, p, c, s)
 }
 

@@ -87,6 +87,46 @@ func (callTestBackend) CodeAt(context.Context, common.Address, *big.Int) ([]byte
 	return []byte{0x01}, nil
 }
 
+func (callTestBackend) PendingCodeAt(context.Context, common.Address) ([]byte, error) {
+	return []byte{0x01}, nil
+}
+
+func (callTestBackend) EstimateGas(context.Context, ethereum.CallMsg) (uint64, error) {
+	return 0, errors.New("not implemented")
+}
+
+func (callTestBackend) PendingNonceAt(context.Context, common.Address) (uint64, error) {
+	return 0, nil
+}
+
+func (callTestBackend) SuggestGasPrice(context.Context) (*big.Int, error) {
+	return big.NewInt(1), nil
+}
+
+func (callTestBackend) SuggestGasTipCap(context.Context) (*big.Int, error) {
+	return big.NewInt(1), nil
+}
+
+func (callTestBackend) HeaderByNumber(context.Context, *big.Int) (*gethtypes.Header, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (callTestBackend) SendTransaction(context.Context, *gethtypes.Transaction) error {
+	return errors.New("not implemented")
+}
+
+func (callTestBackend) TransactionByHash(context.Context, common.Hash) (*gethtypes.Transaction, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (callTestBackend) FilterLogs(context.Context, ethereum.FilterQuery) ([]gethtypes.Log, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (callTestBackend) SubscribeFilterLogs(context.Context, ethereum.FilterQuery, chan<- gethtypes.Log) (ethereum.Subscription, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (b *callTestBackend) CallContract(ctx context.Context, call ethereum.CallMsg, _ *big.Int) ([]byte, error) {
 	b.ctx = ctx
 	if call.To != nil {

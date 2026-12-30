@@ -113,14 +113,14 @@ func FlavourKey(network string, addr common.Address) string {
 // contract calls and the set of registered plugins, keyed by FlavourKey.
 type Registry struct {
 	mu          sync.RWMutex
-	client      bind.ContractCaller
+	client      bind.ContractBackend
 	plugins     map[string]Plugin
 	schemaCache map[string]*schema.Schema
 }
 
 // NewRegistry returns an empty Registry backed by client. The client is the
 // only Ethereum RPC dependency in the framework; plugins never see it.
-func NewRegistry(client bind.ContractCaller) *Registry {
+func NewRegistry(client bind.ContractBackend) *Registry {
 	return &Registry{
 		client:      client,
 		plugins:     make(map[string]Plugin),
