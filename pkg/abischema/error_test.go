@@ -23,7 +23,7 @@ const errorABI = `[
 ]`
 
 func TestGenerateErrorType(t *testing.T) {
-	schemas, err := Generate(mustABI(t, errorABI), ErrorType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, errorABI), ErrorType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestGenerateErrorType(t *testing.T) {
 }
 
 func TestGenerateErrorTypeValidates(t *testing.T) {
-	schemas, err := Generate(mustABI(t, errorABI), ErrorType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, errorABI), ErrorType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestGenerateErrorTypeValidates(t *testing.T) {
 
 func TestGenerateErrorTypeOverrides(t *testing.T) {
 	schemas, err := Generate(mustABI(t, errorABI), ErrorType, Options{
-		Flavour: "demo",
+		FlavourName: "demo",
 		Overrides: map[string]EventOverride{
 			"NotOwner": {Title: "Caller is not the owner", Properties: map[string]string{"caller": "Offending account"}},
 		},
@@ -110,8 +110,8 @@ func TestGenerateErrorTypeOverrides(t *testing.T) {
 	}
 
 	_, err = Generate(mustABI(t, errorABI), ErrorType, Options{
-		Flavour:   "demo",
-		Overrides: map[string]EventOverride{"Nope": {Title: "x"}},
+		FlavourName: "demo",
+		Overrides:   map[string]EventOverride{"Nope": {Title: "x"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "override for unknown error") {
 		t.Errorf("error = %v, want unknown error override", err)
@@ -119,7 +119,7 @@ func TestGenerateErrorTypeOverrides(t *testing.T) {
 }
 
 func TestGenerateErrorTypeNoErrors(t *testing.T) {
-	_, err := Generate(&abi.ABI{Errors: map[string]abi.Error{}}, ErrorType, Options{Flavour: "demo"})
+	_, err := Generate(&abi.ABI{Errors: map[string]abi.Error{}}, ErrorType, Options{FlavourName: "demo"})
 	if err == nil || !strings.Contains(err.Error(), "contains no errors") {
 		t.Errorf("error = %v, want %q", err, "contains no errors")
 	}
@@ -131,7 +131,7 @@ func TestGenerateErrorTypeDuplicateID(t *testing.T) {
 		"FooBar":  abi.NewError("FooBar", nil),
 		"Foo_Bar": abi.NewError("Foo_Bar", nil),
 	}}
-	_, err := Generate(a, ErrorType, Options{Flavour: "demo"})
+	_, err := Generate(a, ErrorType, Options{FlavourName: "demo"})
 	if err == nil || !strings.Contains(err.Error(), "produce the same $id") {
 		t.Errorf("error = %v, want duplicate $id error", err)
 	}

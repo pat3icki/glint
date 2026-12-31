@@ -17,7 +17,7 @@ live integration testing.
 
 ```sh
 make live-up      # build and start PostgreSQL (:5432) + Anvil (:8545)
-make live-test    # GLINT_LIVE=1 go test -count=1 -v ./tests/...
+make live-test    # GLINT_LIVE=1 go test -p 1 -count=1 -v ./...
 make live-down    # stop and remove the container
 ```
 
@@ -44,7 +44,12 @@ package.
 | `GenerateWallets(ctx)` | `ANVIL_WALLETS` random wallets (default 10, declared in `Dockerfile`); **no ETH** until funded |
 | `GenerateWalletFromMnemonic(ctx)` | wallet at `ANVIL_ACCOUNT_INDEX` derived from `ANVIL_MNEMONIC` (`m/44'/60'/0'/0/<index>`); **pre-funded** on Anvil |
 | `GenerateWalletsFromMnemonic(ctx)` | `ANVIL_WALLETS` wallets derived from `ANVIL_MNEMONIC`; **all pre-funded** (10,000 ETH each by default on Anvil) |
-| `DeployFixture(ctx)` | fresh DB + CollateralToken + GlintDough deployment, collateral/voucher, mint, flavour and contract rows |
+| `DeployFlavour(ctx, spec)` | fresh DB + CollateralToken + flavour deployment, mint, flavour/ABI schema and contract rows, returns `*LiveFixture` |
+| `DeployFixture(ctx)` | typed GlintDough view of `DeployFlavour(ctx, GlintdoughFlavour())` |
+| `AllFlavours()`, `GlintdoughFlavour()` | flavour live-test specs (`FlavourSpec`) |
+| `ForEachFlavour(t, fn)` | skips unless `GLINT_LIVE` is set, then runs `fn` for every spec in `AllFlavours()` with a fresh fixture |
+| `Enabled()` | reports whether `GLINT_LIVE` is set |
+| `PostgresDSN()` | live PostgreSQL connection string resolved from host env or `Dockerfile` |
 | `ResetDatabase(ctx)` | drop live-test schema for isolation |
 
 `Wallet.Transactor(ctx)` builds a `*bind.TransactOpts` signer for any `Wallet`
@@ -52,5 +57,14 @@ using the live Anvil chain ID. Random wallets from `GenerateWallet(s)` start
 with zero balance; mnemonic-derived wallets match Anvil's dev accounts created
 with `--accounts "${ANVIL_WALLETS}"` and are funded automatically.
 
-The `live_test.go` suite runs only when `GLINT_LIVE` is set, so
-`go test ./...` stays green without Docker.
+## Adding a flavour to the live suite
+
+Add a `FlavourSpec` to `AllFlavours()` in `flavours.go` (name, collateral key,
+mint quantity, `NewDeployer`, `NewPlugin`, `CallSample`). The generic live tests
+in `pkg/blockchain`, `pkg/blockchain/ingest`, `server` and `storage` then run
+automatically for it via `tests.ForEachFlavour`. Flavour-specific assertions
+belong in that flavour's package.
+
+Live tests run only when `GLINT_LIVE` is set, so `go test ./...` stays green
+without Docker. -p 1 in `make live-test` serializes packages because fixtures
+reset the shared `blockchain` schema.

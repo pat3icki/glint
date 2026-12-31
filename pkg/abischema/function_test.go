@@ -26,7 +26,7 @@ const callABI = `[
 ]`
 
 func TestGenerateExternalFunctions(t *testing.T) {
-	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestGenerateExternalFunctions(t *testing.T) {
 }
 
 func TestExternalFunctionSchemaValidatesCallParams(t *testing.T) {
-	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, callABI), MethodType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestExternalFunctionSchemaValidatesCallParams(t *testing.T) {
 func TestExternalFunctionOverridesAndValidation(t *testing.T) {
 	called := 0
 	opts := Options{
-		Flavour: "demo",
+		FlavourName: "demo",
 		Overrides: map[string]EventOverride{
 			"exists": {
 				Title:       "Check key registration",
@@ -154,7 +154,7 @@ func TestExternalFunctionUnnamedInputsUsePositionalForm(t *testing.T) {
 	a := mustABI(t, `[{"type":"function","name":"f","stateMutability":"view","inputs":[
 	  {"type":"uint256"},{"name":"x","type":"address"}
 	],"outputs":[]}]`)
-	schemas, err := Generate(a, MethodType, Options{Flavour: "demo"})
+	schemas, err := Generate(a, MethodType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestGenerateExternalFunctionErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Generate(tt.a, tt.kind, Options{Flavour: "demo"})
+			_, err := Generate(tt.a, tt.kind, Options{FlavourName: "demo"})
 			if err == nil {
 				t.Fatal("Generate succeeded, want error")
 			}

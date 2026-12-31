@@ -59,9 +59,9 @@ func Generate(a *abi.ABI, kind Type, opts Options) (map[string]json.RawMessage, 
 	if a == nil {
 		return nil, errors.New("abischema: nil ABI")
 	}
-	flavour := strings.TrimSpace(opts.Flavour)
+	flavour := strings.TrimSpace(opts.FlavourName)
 	if flavour == "" {
-		return nil, errors.New("abischema: Options.Flavour is required")
+		return nil, errors.New("abischema: Options.FlavourName is required")
 	}
 	if opts.SchemaVersion < 0 {
 		return nil, fmt.Errorf("abischema: invalid SchemaVersion %d (must be >= 0; 0 defaults to 1)", opts.SchemaVersion)

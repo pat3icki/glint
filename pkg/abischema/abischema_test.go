@@ -50,7 +50,7 @@ func decodeDoc(t *testing.T, raw json.RawMessage) map[string]any {
 }
 
 func TestGenerateBasic(t *testing.T) {
-	schemas, err := Generate(mustABI(t, pingABI), EventType, Options{Flavour: "demo"})
+	schemas, err := Generate(mustABI(t, pingABI), EventType, Options{FlavourName: "demo"})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestGenerateBasic(t *testing.T) {
 func TestGenerateAppliesOverridesBeforeValidation(t *testing.T) {
 	called := 0
 	opts := Options{
-		Flavour: "demo",
+		FlavourName: "demo",
 		Overrides: map[string]EventOverride{
 			"Ping": {
 				Title:       "Custom title",
@@ -133,8 +133,8 @@ func TestGenerateAppliesOverridesBeforeValidation(t *testing.T) {
 func TestGenerateValidateError(t *testing.T) {
 	want := errors.New("rejected")
 	opts := Options{
-		Flavour:  "demo",
-		Validate: func(string, json.RawMessage) error { return want },
+		FlavourName: "demo",
+		Validate:    func(string, json.RawMessage) error { return want },
 	}
 	_, err := Generate(mustABI(t, pingABI), EventType, opts)
 	if !errors.Is(err, want) {
@@ -165,30 +165,30 @@ func TestGenerateErrors(t *testing.T) {
 		{
 			name: "missing flavour",
 			a:    ping,
-			want: "Flavour is required",
+			want: "FlavourName is required",
 		},
 		{
 			name: "negative schema version",
 			a:    ping,
-			opts: Options{Flavour: "demo", SchemaVersion: -1},
+			opts: Options{FlavourName: "demo", SchemaVersion: -1},
 			want: "invalid SchemaVersion -1",
 		},
 		{
 			name: "no events",
 			a:    &abi.ABI{Events: map[string]abi.Event{}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: "contains no events",
 		},
 		{
 			name: "anonymous event",
 			a:    &abi.ABI{Events: map[string]abi.Event{"Anon": abi.NewEvent("Anon", "Anon", true, nil)}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: "is anonymous",
 		},
 		{
 			name: "all events skipped",
 			a:    &abi.ABI{Events: map[string]abi.Event{"Anon": abi.NewEvent("Anon", "Anon", true, nil)}},
-			opts: Options{Flavour: "demo", SkipAnonymous: true},
+			opts: Options{FlavourName: "demo", SkipAnonymous: true},
 			want: "no events left",
 		},
 		{
@@ -197,7 +197,7 @@ func TestGenerateErrors(t *testing.T) {
 				"Foo":  named("Foo", nil),
 				"Foo0": abi.NewEvent("Foo0", "Foo", false, nil),
 			}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: "overloaded events are not supported",
 		},
 		{
@@ -205,7 +205,7 @@ func TestGenerateErrors(t *testing.T) {
 			a: &abi.ABI{Events: map[string]abi.Event{
 				"Bad": {Name: "Bad", RawName: "Bad", Inputs: abi.Arguments{{Type: *addr}}},
 			}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: "input 0 has no name",
 		},
 		{
@@ -215,13 +215,13 @@ func TestGenerateErrors(t *testing.T) {
 					{Name: "x", Type: *addr}, {Name: "x", Type: *addr},
 				}},
 			}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: `duplicate input name "x"`,
 		},
 		{
 			name: "unknown override event",
 			a:    ping,
-			opts: Options{Flavour: "demo", Overrides: map[string]EventOverride{
+			opts: Options{FlavourName: "demo", Overrides: map[string]EventOverride{
 				"Missing": {Title: "x"},
 			}},
 			want: "override for unknown event",
@@ -229,7 +229,7 @@ func TestGenerateErrors(t *testing.T) {
 		{
 			name: "unknown override property",
 			a:    ping,
-			opts: Options{Flavour: "demo", Overrides: map[string]EventOverride{
+			opts: Options{FlavourName: "demo", Overrides: map[string]EventOverride{
 				"Ping": {Properties: map[string]string{"missing": "x"}},
 			}},
 			want: "override for unknown property",
@@ -240,7 +240,7 @@ func TestGenerateErrors(t *testing.T) {
 				"FooBar":  named("FooBar", nil),
 				"Foo_Bar": named("Foo_Bar", nil),
 			}},
-			opts: Options{Flavour: "demo"},
+			opts: Options{FlavourName: "demo"},
 			want: "produce the same $id",
 		},
 	}
@@ -259,7 +259,7 @@ func TestGenerateErrors(t *testing.T) {
 }
 
 func TestMarshalDeterministicAndValidSchemas(t *testing.T) {
-	opts := Options{Flavour: "demo"}
+	opts := Options{FlavourName: "demo"}
 	a := mustABI(t, pingABI)
 
 	first, err := Generate(a, EventType, opts)
@@ -306,8 +306,8 @@ func TestMarshalDeterministicAndValidSchemas(t *testing.T) {
 func TestMarshalDoesNotEscapeHTML(t *testing.T) {
 	title := "<ping> & friends"
 	schemas, err := Generate(mustABI(t, pingABI), EventType, Options{
-		Flavour:   "demo",
-		Overrides: map[string]EventOverride{"Ping": {Title: title}},
+		FlavourName: "demo",
+		Overrides:   map[string]EventOverride{"Ping": {Title: title}},
 	})
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
@@ -326,7 +326,7 @@ func TestMarshalDoesNotEscapeHTML(t *testing.T) {
 
 func TestWriteFileAndCheck(t *testing.T) {
 	a := mustABI(t, pingABI)
-	opts := Options{Flavour: "demo"}
+	opts := Options{FlavourName: "demo"}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "nested", "schemas.json")
 

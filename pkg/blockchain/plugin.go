@@ -183,3 +183,5 @@ func (r *Registry) All() []Plugin {
 	}
 	return out
 }
+
+func (r *Registry) Glint() *Glint { return &Glint{} }

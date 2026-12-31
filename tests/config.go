@@ -133,6 +133,10 @@ func rpcURL() string {
 	return "http://" + defaultHost + ":" + settingOr("ANVIL_PORT", defaultAnvilPort)
 }
 
+// PostgresDSN returns the live PostgreSQL connection string used by the
+// exported client helpers, resolved from host env or Dockerfile ENV.
+func PostgresDSN() string { return postgresDSN() }
+
 func postgresDSN() string {
 	if v := os.Getenv("GLINT_LIVE_DATABASE_URL"); v != "" {
 		return v
