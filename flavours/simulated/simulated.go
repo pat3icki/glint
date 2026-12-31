@@ -177,7 +177,7 @@ func New(ctx context.Context, cfg *Config, options ...func(nodeConf *node.Config
 	if p.Address() != receipt.ContractAddress {
 		f.Fatalf("plugin address = %s, want %s", p.Address(), receipt.ContractAddress)
 	}
-	p.SetID(uuid.New())
+	p.SetContractID(uuid.New())
 
 	// CollateralToken
 	cTokenAddr, cTokenTx, token, err := collateraltoken.CreateToken(transact, client)

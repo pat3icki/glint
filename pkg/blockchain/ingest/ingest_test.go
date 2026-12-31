@@ -43,7 +43,7 @@ type fakeStore struct {
 
 	latest      *int64 // nil means no block is recorded
 	latestCalls int
-	flavourKey  string // defaults to "test"
+	flavourName string // defaults to "test"
 }
 
 func (f *fakeStore) GetLatestBlock(context.Context, uuid.UUID) (int64, error) {
@@ -55,11 +55,11 @@ func (f *fakeStore) GetLatestBlock(context.Context, uuid.UUID) (int64, error) {
 }
 
 func (f *fakeStore) GetFlavour(context.Context, uuid.UUID) (*blockchain.FlavourDetails, error) {
-	key := f.flavourKey
-	if key == "" {
-		key = "test"
+	name := f.flavourName
+	if name == "" {
+		name = "test"
 	}
-	return &blockchain.FlavourDetails{ID: "flavour-uuid", FlavourKey: key}, nil
+	return &blockchain.FlavourDetails{FlavourID: "flavour-uuid", FlavourName: name}, nil
 }
 
 func (f *fakeStore) GetCursor(context.Context, uuid.UUID, string) (int64, string, error) {
@@ -103,7 +103,6 @@ type fakePlugin struct {
 }
 
 func (fakePlugin) FlavourName() string           { return "test" }
-func (p fakePlugin) FlavourKey() string          { return blockchain.FlavourKey("testnet", p.Address()) }
 func (fakePlugin) Network() string               { return "testnet" }
 func (fakePlugin) ChainID() uint64               { return 1 }
 func (fakePlugin) DisplayName() string           { return "Test" }
@@ -116,13 +115,13 @@ func (p fakePlugin) Address() common.Address {
 	}
 	return p.address
 }
-func (p fakePlugin) ID() uuid.UUID {
+func (p fakePlugin) ContractID() uuid.UUID {
 	if p.noID {
 		return uuid.Nil
 	}
 	return uuid.MustParse("11111111-1111-1111-1111-111111111111")
 }
-func (fakePlugin) SetID(uuid.UUID)                    {}
+func (fakePlugin) SetContractID(uuid.UUID)            {}
 func (fakePlugin) ABI() abi.ABI                       { return abi.ABI{} }
 func (fakePlugin) EventTypes() []blockchain.EventType { return nil }
 func (fakePlugin) EntityTypes() []blockchain.EntityType {
@@ -507,7 +506,7 @@ func TestRunOnceRejectsBadSetup(t *testing.T) {
 		want   error
 	}{
 		{"missing ID", fakePlugin{noID: true}, &fakeStore{}, blockchain.ErrMissingContractID},
-		{"wrong flavour", fakePlugin{}, &fakeStore{flavourKey: "other"}, blockchain.ErrFlavourMismatch},
+		{"wrong flavour", fakePlugin{}, &fakeStore{flavourName: "other"}, blockchain.ErrFlavourMismatch},
 		{"no start block", fakePlugin{}, &fakeStore{}, blockchain.ErrBlockNotFound},
 	}
 	for _, tc := range tests {

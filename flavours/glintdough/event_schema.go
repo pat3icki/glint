@@ -10,7 +10,7 @@ import (
 	"github.com/pat3icki/glint/pkg/abischema"
 )
 
-const flavourKey = "glintdough"
+const flavourName = "glintdough"
 
 // eventSchemaOverrides carries the human-written descriptions that used to
 // live in the individual event_*.json files. Keys are ABI event and input
@@ -110,7 +110,7 @@ var eventSchemaOverrides = map[string]abischema.EventOverride{
 // returns them keyed by ABI event name.
 func GenerateEventSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 	return abischema.Generate(a, abischema.EventType, abischema.Options{
-		Flavour:       flavourKey,
+		FlavourName:   flavourName,
 		SchemaVersion: 1,
 		Overrides:     eventSchemaOverrides,
 	})
@@ -121,7 +121,7 @@ func GenerateEventSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 // accepted by blockchain.Registry.Call.
 func GenerateMethodSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 	return abischema.Generate(a, abischema.MethodType, abischema.Options{
-		Flavour:       flavourKey,
+		FlavourName:   flavourName,
 		SchemaVersion: 1,
 	})
 }
@@ -130,7 +130,7 @@ func GenerateMethodSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 // error in a and returns them keyed by ABI error name.
 func GenerateErrorSchema(a *abi.ABI) (map[string]json.RawMessage, error) {
 	return abischema.Generate(a, abischema.ErrorType, abischema.Options{
-		Flavour:       flavourKey,
+		FlavourName:   flavourName,
 		SchemaVersion: 1,
 	})
 }

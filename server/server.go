@@ -18,8 +18,8 @@ import (
 // Caller is the slice of *blockchain.Registry the server needs. Depending on
 // an interface lets handler tests use a fake instead of an RPC node.
 type Caller interface {
-	Call(ctx context.Context, flavourKey, method string, params any) ([]byte, error)
-	Lookup(flavourKey string) (blockchain.Plugin, error)
+	Call(ctx context.Context, flavourName, method string, params any) ([]byte, error)
+	Lookup(flavourName string) (blockchain.Plugin, error)
 	All() []blockchain.Plugin
 }
 

@@ -33,10 +33,18 @@ import (
 
 // Store is the persistence boundary used by Indexer. storage.IngestService implements it.
 type Store interface {
+	// GetCursor returns the last ingested block number and hash for a contract+indexer pair.
+	// Returns blockchain.ErrCursorNotFound when no cursor row exists yet.
 	GetCursor(ctx context.Context, contractID uuid.UUID, indexerName string) (int64, string, error)
+	// AdvanceCursor upserts the ingestion cursor for a contract+indexer pair.
 	AdvanceCursor(ctx context.Context, contractID uuid.UUID, indexerName string, blockNumber int64, blockHash string) error
+	// GetLatestBlock returns the last block already covered for the contract,
+	// or blockchain.ErrBlockNotFound when no block has been ingested yet.
 	GetLatestBlock(ctx context.Context, contractID uuid.UUID) (int64, error)
+	// GetFlavour returns the flavour details for the contract.
 	GetFlavour(ctx context.Context, contractID uuid.UUID) (*blockchain.FlavourDetails, error)
+	// SaveEvent inserts an event and applies its entity mutations atomically.
+	// It returns blockchain.ErrEventAlreadyIngested when the event was already ingested.
 	SaveEvent(ctx context.Context, event *blockchain.DecodedEvent, mutations []blockchain.EntityMutation) (int64, error)
 }
 
@@ -87,7 +95,7 @@ func newIndexer(cfg Config, p blockchain.Plugin, c rpcClient, s Store) *Indexer 
 		cfg.BlockBatchSize = 2000
 	}
 	cfg.StartBlock = cloneBlock(cfg.StartBlock)
-	contractID, address := p.ID(), p.Address()
+	contractID, address := p.ContractID(), p.Address()
 	key := indexerKey(p.Network(), address)
 	return &Indexer{
 		cfg:        cfg,
@@ -283,11 +291,11 @@ func (idx *Indexer) resolveFlavour(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("ingest: GetFlavour: %w", err)
 	}
-	if flavour.FlavourKey != idx.plugin.FlavourName() {
+	if flavour.FlavourName != idx.plugin.FlavourName() {
 		return fmt.Errorf("%w: contract %s is %q, plugin is %q", blockchain.ErrFlavourMismatch,
-			idx.contractID, flavour.FlavourKey, idx.plugin.FlavourName())
+			idx.contractID, flavour.FlavourName, idx.plugin.FlavourName())
 	}
-	idx.flavourID = flavour.ID
+	idx.flavourID = flavour.FlavourID
 	return nil
 }
 

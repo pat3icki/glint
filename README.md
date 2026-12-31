@@ -188,7 +188,7 @@ The Go backend is a plugin framework for indexing EVM contracts into PostgreSQL.
 
 ### Plugin framework
 
-A plugin supplies its flavour key, display metadata, ABI, event and entity catalogues, JSON Schemas, event decoding, entity projection, and calldata encoding. Plugins are registered explicitly — importing a plugin package has no side effects.
+A plugin supplies its flavour name, display metadata, ABI, event and entity catalogues, JSON Schemas, event decoding, entity projection, and calldata encoding. Plugins are registered explicitly — importing a plugin package has no side effects.
 
 ```go
 registry := blockchain.NewRegistry(client)
@@ -214,7 +214,7 @@ Malformed logs are logged and skipped; already-ingested logs are ignored. This m
 PostgreSQL is the only supported database, accessed through `storage.Store` using `pgx/v5` and sqlc-generated queries. Versioned migrations under `storage/migrations` are applied with `golang-migrate` via `Store.Migrate` (safe to call on startup). The schema is flavour-agnostic:
 
 - `blockchain.glint_flavours`, `blockchain.flavour_event_types`, `blockchain.flavour_entity_types` — the registry that describes each flavour.
-- `blockchain.flavour_abi_schemas` — generated ABI JSON Schemas keyed by flavour, type (`event`, `function`, `error`) and name.
+- `blockchain.flavour_abi_schemas` — generated ABI JSON Schemas keyed by flavour, type (`event`, `function`, `error`) and name, with `call_kind` (`none`/`caller`/`transact`) and `state_mutability` (`none`/`pure`/`view`/`nonpayable`/`payable`) for function schemas.
 - `blockchain.contracts` — deployed contract instances and their configuration.
 - `blockchain.contract_events` — immutable, decoded on-chain history.
 - `blockchain.contract_entities` — mutable state derived from events.

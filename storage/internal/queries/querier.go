@@ -6,18 +6,17 @@ package queries
 
 import (
 	"context"
-	"encoding/json"
 )
 
 type Querier interface {
 	AdvanceCursor(ctx context.Context, arg AdvanceCursorParams) error
 	DeleteEntity(ctx context.Context, arg DeleteEntityParams) error
-	GetABISchema(ctx context.Context, arg GetABISchemaParams) (json.RawMessage, error)
+	GetABISchema(ctx context.Context, arg GetABISchemaParams) (GetABISchemaRow, error)
 	GetCursor(ctx context.Context, arg GetCursorParams) (GetCursorRow, error)
 	GetEntity(ctx context.Context, arg GetEntityParams) (GetEntityRow, error)
 	GetFlavourByContractAddress(ctx context.Context, arg GetFlavourByContractAddressParams) (GetFlavourByContractAddressRow, error)
 	GetFlavourByContractID(ctx context.Context, contractID string) (GetFlavourByContractIDRow, error)
-	GetFlavourByKey(ctx context.Context, flavourKey string) (GetFlavourByKeyRow, error)
+	GetFlavourByName(ctx context.Context, flavourName string) (GetFlavourByNameRow, error)
 	// The last block already covered for a contract. The newest event block may be
 	// only partly saved, so it counts as one block earlier.
 	GetLatestBlock(ctx context.Context, contractID string) (int64, error)

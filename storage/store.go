@@ -32,6 +32,8 @@ type Store struct {
 
 	// Queries is the low-level sqlc-generated Querier bound to this store/tx.
 	// Prefer the typed services for cache-coordinated or domain operations.
+	// Direct Queries calls bypass the Store lifecycle guard (Close may run
+	// concurrently), so callers must not use them across Store.Close.
 	Queries queries.Querier
 
 	shared *sharedStore
@@ -52,9 +54,10 @@ type FlavourDetails = blockchain.FlavourDetails
 // FlavourService manages flavour registration and its ABI schemas.
 type FlavourService interface {
 	Register(ctx context.Context, p blockchain.Plugin) error
-	Get(ctx context.Context, flavourKey string) (*FlavourDetails, error)
+	Get(ctx context.Context, flavourName string) (*FlavourDetails, error)
 	GetByContractAddress(ctx context.Context, network, contractAddress string) (*FlavourDetails, error)
 	List(ctx context.Context) ([]FlavourDetails, error)
+	// ABI schema methods are keyed by flavour name (Plugin.FlavourName()).
 	UpdateABISchemas(ctx context.Context, schemas []ABISchema) error
 	GetABISchema(ctx context.Context, key ABISchemaKey) (json.RawMessage, error)
 	ListABISchemas(ctx context.Context, flavour, typ string) ([]ABISchema, error)

@@ -1,9 +1,9 @@
 -- name: UpsertFlavour :one
 INSERT INTO blockchain.glint_flavours
-    (id, flavour_key, display_name, description, abi, config_schema, schema_version, network, chain_id)
+    (id, flavour_name, display_name, description, abi, config_schema, schema_version, network, chain_id)
 VALUES (
     sqlc.arg(id),
-    sqlc.arg(flavour_key),
+    sqlc.arg(flavour_name),
     sqlc.arg(display_name),
     sqlc.arg(description),
     sqlc.arg(abi),
@@ -12,7 +12,7 @@ VALUES (
     sqlc.arg(network),
     sqlc.arg(chain_id)
 )
-ON CONFLICT (flavour_key) DO UPDATE SET
+ON CONFLICT (flavour_name) DO UPDATE SET
     display_name   = EXCLUDED.display_name,
     description    = EXCLUDED.description,
     abi            = EXCLUDED.abi,
@@ -22,11 +22,11 @@ ON CONFLICT (flavour_key) DO UPDATE SET
     chain_id       = EXCLUDED.chain_id
 RETURNING id;
 
--- name: GetFlavourByKey :one
-SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+-- name: GetFlavourByName :one
+SELECT id, flavour_name, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id
 FROM blockchain.glint_flavours
-WHERE flavour_key = $1;
+WHERE flavour_name = $1;
 
 -- name: UpsertEventType :exec
 INSERT INTO blockchain.flavour_event_types
@@ -63,20 +63,20 @@ ON CONFLICT (flavour_id, entity_type) DO UPDATE SET
     schema_version = EXCLUDED.schema_version;
 
 -- name: ListFlavours :many
-SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+SELECT id, flavour_name, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id
 FROM blockchain.glint_flavours
-ORDER BY flavour_key;
+ORDER BY flavour_name;
 
 -- name: GetFlavourByContractAddress :one
-SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+SELECT f.id, f.flavour_name, f.display_name, COALESCE(f.description, '') AS description,
        f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
 FROM blockchain.glint_flavours f
 JOIN blockchain.contracts c ON c.flavour_id = f.id
 WHERE c.evm_network = $1 AND c.evm_contract_address = $2;
 
 -- name: GetFlavourByContractID :one
-SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+SELECT f.id, f.flavour_name, f.display_name, COALESCE(f.description, '') AS description,
        f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
 FROM blockchain.glint_flavours f
 JOIN blockchain.contracts c ON c.flavour_id = f.id

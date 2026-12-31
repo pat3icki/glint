@@ -7,10 +7,10 @@ import "errors"
 
 // Sentinel errors returned by the framework packages.
 var (
-	// ErrPluginNotFound is returned when a requested flavour key is not in the registry.
+	// ErrPluginNotFound is returned when a requested flavour name or contract address is not in the registry.
 	ErrPluginNotFound = errors.New("blockchain: plugin not found")
 
-	// ErrPluginAlreadyRegistered is returned when a second plugin tries to use the same flavour key.
+	// ErrPluginAlreadyRegistered is returned when a second plugin tries to use the same flavour name.
 	ErrPluginAlreadyRegistered = errors.New("blockchain: plugin already registered")
 
 	// ErrUnknownEvent is returned when DecodeEvent cannot match a log's topic0.

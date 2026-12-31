@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pat3icki/glint/pkg/abischema"
 	jsonschema "github.com/pat3icki/glint/pkg/blockchain/schema"
 )
 
@@ -42,8 +43,8 @@ func TestGenerateEventSchema(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatalf("unmarshal %q schema: %v", name, err)
 		}
-		if !strings.HasPrefix(doc.ID, flavourKey+"/event/") {
-			t.Errorf("%q $id = %q, want %q prefix", name, doc.ID, flavourKey+"/event/")
+		if !strings.HasPrefix(doc.ID, flavourName+"/event/") {
+			t.Errorf("%q $id = %q, want %q prefix", name, doc.ID, flavourName+"/event/")
 		}
 	}
 	for name, raw := range wired {
@@ -78,12 +79,56 @@ func TestGenerateMethodSchema(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatalf("unmarshal %q schema: %v", name, err)
 		}
-		if !strings.HasPrefix(doc.ID, flavourKey+"/function/") {
-			t.Errorf("%q $id = %q, want %q prefix", name, doc.ID, flavourKey+"/function/")
+		if !strings.HasPrefix(doc.ID, flavourName+"/function/") {
+			t.Errorf("%q $id = %q, want %q prefix", name, doc.ID, flavourName+"/function/")
 		}
 	}
 	if p.FunctionSchema("notAnAbiMethod") != nil {
 		t.Error("unknown method returned a schema")
+	}
+}
+
+func TestABISchemasExecutionMetadata(t *testing.T) {
+	p := New(nil)
+	a := p.ABI()
+	schemas := p.ABISchemas()
+	if len(schemas) == 0 {
+		t.Fatal("plugin returned no ABI schemas")
+	}
+	seen := make(map[string]bool)
+	for _, s := range schemas {
+		key := s.Type + "/" + s.Name
+		if seen[key] {
+			t.Errorf("duplicate ABI schema %q", key)
+		}
+		seen[key] = true
+		wantKind, wantMut := abischema.CallKindNone, abischema.MutabilityNone
+		if s.Type == "function" {
+			wantKind, wantMut = abischema.MethodMeta(a.Methods[s.Name])
+		}
+		if s.CallKind != wantKind || s.StateMutability != wantMut {
+			t.Errorf("ABI schema %q metadata = %q/%q, want %q/%q",
+				key, s.CallKind, s.StateMutability, wantKind, wantMut)
+		}
+	}
+	for name, want := range map[string][2]string{
+		"nextTokenId":             {abischema.CallKindCaller, abischema.MutabilityView},
+		"MINTER_ROLE":             {abischema.CallKindCaller, abischema.MutabilityView},
+		"activateCollateralToken": {abischema.CallKindTransact, abischema.MutabilityNonpayable},
+	} {
+		found := false
+		for _, s := range schemas {
+			if s.Type == "function" && s.Name == name {
+				found = true
+				if s.CallKind != want[0] || s.StateMutability != want[1] {
+					t.Errorf("function %q metadata = %q/%q, want %q/%q",
+						name, s.CallKind, s.StateMutability, want[0], want[1])
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no function ABI schema for %q", name)
+		}
 	}
 }
 

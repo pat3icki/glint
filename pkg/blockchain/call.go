@@ -13,12 +13,12 @@ import (
 	"github.com/pat3icki/glint/pkg/blockchain/schema"
 )
 
-// Call looks up the plugin for flavourKey, validates params against the
+// Call looks up the plugin for flavourName, validates params against the
 // plugin's JSON Schema for method, asks it to encode the call, then executes
 // it through bind.BoundContract using the client owned by the registry. The
 // raw eth_call output is returned.
-func (r *Registry) Call(ctx context.Context, flavourKey, method string, params any) (out *Output, err error) {
-	p, err := r.Lookup(flavourKey)
+func (r *Registry) Call(ctx context.Context, flavourName, method string, params any) (out *Output, err error) {
+	p, err := r.Lookup(flavourName)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +28,7 @@ func (r *Registry) Call(ctx context.Context, flavourKey, method string, params a
 
 	address := p.Address()
 	if address == (common.Address{}) {
-		return nil, fmt.Errorf("%w: %s has no contract address", ErrInvalidCallArgs, flavourKey)
+		return nil, fmt.Errorf("%w: %s has no contract address", ErrInvalidCallArgs, flavourName)
 	}
 
 	params, err = normalizeParams(params)
@@ -36,7 +36,7 @@ func (r *Registry) Call(ctx context.Context, flavourKey, method string, params a
 		return nil, err
 	}
 
-	if err := r.validateCallParams(flavourKey, method, p, params); err != nil {
+	if err := r.validateCallParams(flavourName, method, p, params); err != nil {
 		return nil, err
 	}
 
@@ -63,13 +63,13 @@ func (r *Registry) Call(ctx context.Context, flavourKey, method string, params a
 // method. Plugins without a schema for that method are left to their own Call
 // validation. Compiled schemas are cached per registry because plugin ABIs and
 // their generated schemas are immutable after construction.
-func (r *Registry) validateCallParams(flavourKey, method string, p Plugin, params any) error {
+func (r *Registry) validateCallParams(flavourName, method string, p Plugin, params any) error {
 	raw := p.FunctionSchema(method)
 	if len(raw) == 0 {
 		return nil
 	}
 
-	cacheKey := flavourKey + "\x00" + method
+	cacheKey := flavourName + "\x00" + method
 	r.mu.RLock()
 	compiled := r.schemaCache[cacheKey]
 	r.mu.RUnlock()
@@ -77,7 +77,7 @@ func (r *Registry) validateCallParams(flavourKey, method string, p Plugin, param
 		var err error
 		compiled, err = schema.Compile(raw)
 		if err != nil {
-			return fmt.Errorf("%w: %s %s: invalid function schema: %w", ErrInvalidCallArgs, flavourKey, method, err)
+			return fmt.Errorf("%w: %s %s: invalid function schema: %w", ErrInvalidCallArgs, flavourName, method, err)
 		}
 		r.mu.Lock()
 		if existing := r.schemaCache[cacheKey]; existing != nil {
@@ -105,7 +105,7 @@ func (r *Registry) validateCallParams(flavourKey, method string, p Plugin, param
 		}
 	}
 	if err := compiled.Validate(data); err != nil {
-		return fmt.Errorf("%w: %s %s: %w", ErrInvalidCallArgs, flavourKey, method, err)
+		return fmt.Errorf("%w: %s %s: %w", ErrInvalidCallArgs, flavourName, method, err)
 	}
 	return nil
 }

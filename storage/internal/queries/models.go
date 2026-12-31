@@ -58,10 +58,12 @@ type BlockchainEventIngestionCursor struct {
 }
 
 type BlockchainFlavourAbiSchema struct {
-	Flavour string
-	Type    string
-	Name    string
-	Data    json.RawMessage
+	Flavour         string
+	Type            string
+	Name            string
+	Data            json.RawMessage
+	CallKind        string
+	StateMutability string
 }
 
 type BlockchainFlavourEntityType struct {
@@ -86,7 +88,7 @@ type BlockchainFlavourEventType struct {
 
 type BlockchainGlintFlavour struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   pgtype.Text
 	Abi           json.RawMessage

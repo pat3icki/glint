@@ -52,16 +52,13 @@ func TestPluginIdentity(t *testing.T) {
 	if got := p.FlavourName(); got != "glintdough" {
 		t.Fatalf("FlavourName = %q, want glintdough", got)
 	}
-	if want := blockchain.FlavourKey("sepolia", addr); p.FlavourKey() != want {
-		t.Fatalf("FlavourKey = %q, want %q", p.FlavourKey(), want)
-	}
-	if p.ID() != uuid.Nil {
-		t.Fatalf("initial ID = %s, want uuid.Nil", p.ID())
+	if p.ContractID() != uuid.Nil {
+		t.Fatalf("initial ContractID = %s, want uuid.Nil", p.ContractID())
 	}
 	id := uuid.New()
-	p.SetID(id)
-	if p.ID() != id {
-		t.Fatalf("ID = %s, want %s", p.ID(), id)
+	p.SetContractID(id)
+	if p.ContractID() != id {
+		t.Fatalf("ContractID = %s, want %s", p.ContractID(), id)
 	}
 }
 

@@ -24,13 +24,13 @@ func (s *Server) routes() {
 
 func (s *Server) listFlavours(c *gin.Context) {
 	type item struct {
-		Key  string `json:"key"`
-		Name string `json:"name"`
+		FlavourName string `json:"flavour_name"`
+		Name        string `json:"name"`
 	}
 	all := s.caller.All()
 	out := make([]item, 0, len(all))
 	for _, p := range all {
-		out = append(out, item{Key: p.FlavourName(), Name: p.DisplayName()})
+		out = append(out, item{FlavourName: p.FlavourName(), Name: p.DisplayName()})
 	}
 	c.JSON(http.StatusOK, out)
 }

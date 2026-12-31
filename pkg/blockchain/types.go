@@ -81,9 +81,10 @@ type EntityRef struct {
 }
 
 // FlavourDetails is the stored metadata for a registered flavour.
+// A flavour is identified only by FlavourID (UUID) and FlavourName (unique string).
 type FlavourDetails struct {
-	ID            string
-	FlavourKey    string
+	FlavourID     string
+	FlavourName   string
 	DisplayName   string
 	Description   string
 	ABI           json.RawMessage
@@ -124,11 +125,16 @@ type EntityType struct {
 
 // ABISchema is a generated JSON Schema document for a flavour ABI item.
 // It is suitable for registration in storage (flavour_abi_schemas).
+// CallKind and StateMutability are "none" for event/error items; for function
+// items they are derived from the ABI method's stateMutability (see
+// pkg/abischema.MethodMeta) so consumers can choose eth_call vs transaction.
 type ABISchema struct {
-	Flavour string          // flavour key
-	Type    string          // "event", "function", or "error"
-	Name    string          // ABI item name
-	Data    json.RawMessage // draft 2020-12 JSON Schema object
+	FlavourName     string          // Plugin.FlavourName(), matches glint_flavours.flavour_name
+	Type            string          // "event", "function", or "error"
+	Name            string          // ABI item name
+	Data            json.RawMessage // draft 2020-12 JSON Schema object
+	CallKind        string          // "none", "caller", or "transact"
+	StateMutability string          // "none", "pure", "view", "nonpayable", or "payable"
 }
 
 type OUTPUT_TYPE uint

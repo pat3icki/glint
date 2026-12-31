@@ -44,23 +44,23 @@ if err := s.Ping(ctx); err != nil {
 err := s.Flavour.Register(ctx, plugin)
 
 err = s.Flavour.UpdateABISchemas(ctx, []storage.ABISchema{{
-    Flavour: "glintdough",
-    Type:    "event", // event | function | error
-    Name:    "VoucherMintedSingle",
-    Data:    json.RawMessage(`{"type":"object"}`),
+    FlavourName: "glintdough", // Plugin.FlavourName(), matches glint_flavours.flavour_name
+    Type:        "event",     // event | function | error
+    Name:        "VoucherMintedSingle",
+    Data:        json.RawMessage(`{"type":"object"}`),
 }})
 
 schema, err := s.Flavour.GetABISchema(ctx, storage.ABISchemaKey{
-    Flavour: "glintdough",
-    Type:    "event",
-    Name:    "VoucherMintedSingle",
+    FlavourName: "glintdough",
+    Type:        "event",
+    Name:        "VoucherMintedSingle",
 })
 
 schemas, err := s.Flavour.ListABISchemas(ctx, "glintdough", "event")
 ```
 
 - `Register` is idempotent and upserts flavour/event/entity type metadata in a transaction.
-- `UpdateABISchemas` validates input and upserts atomically (upsert-only; rows not in the input are left untouched).
+- `UpdateABISchemas` validates input and upserts atomically (upsert-only; rows not in the input are left untouched). For `Type: "function"` rows, `CallKind` (`caller`/`transact`) and `StateMutability` (`pure`/`view`/`nonpayable`/`payable`) must be set consistently (see `pkg/abischema.MethodMeta`); event/error rows use `none`/`none`.
 - ABI schema reads are read-through cached when `Config.Cache` is configured.
 
 ### Ingest

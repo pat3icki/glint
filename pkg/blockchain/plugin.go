@@ -29,20 +29,17 @@ import (
 // Plugin is the interface every smart-contract family must implement.
 // All methods must be safe for concurrent use and must not panic.
 type Plugin interface {
-	// FlavourName returns the family name stored in glint_flavours.flavour_key.
-	// Example: "glintdough"
+	// FlavourName returns the unique flavour name stored in
+	// blockchain.glint_flavours.flavour_name. Example: "glintdough".
+	// It is the only string identity of a flavour; the other is FlavourID (UUID).
 	FlavourName() string
 
-	// FlavourKey returns the instance key for this deployed contract:
-	// "{Network}:{Address}" (lowercased 0x address).
-	FlavourKey() string
-
-	// ID returns the UUID of this contract's row in blockchain.contracts,
+	// ContractID returns the UUID of this contract's row in blockchain.contracts,
 	// or uuid.Nil when it has not been set.
-	ID() uuid.UUID
+	ContractID() uuid.UUID
 
-	// SetID sets the contract row UUID. Call it before creating an indexer.
-	SetID(id uuid.UUID)
+	// SetContractID sets the contract row UUID. Call it before creating an indexer.
+	SetContractID(id uuid.UUID)
 
 	// Network returns the blockchain network name (for example "ethereum").
 	Network() string
@@ -104,13 +101,8 @@ type Plugin interface {
 	EncodeTransact(method string, params any) ([]byte, error)
 }
 
-// FlavourKey returns the instance key for a deployed contract.
-func FlavourKey(network string, addr common.Address) string {
-	return network + ":" + strings.ToLower(addr.Hex())
-}
-
 // Registry is the main framework object. It owns the Ethereum client used for
-// contract calls and the set of registered plugins, keyed by FlavourKey.
+// contract calls and the set of registered plugins, keyed by FlavourName.
 type Registry struct {
 	mu          sync.RWMutex
 	client      bind.ContractBackend
@@ -131,24 +123,24 @@ func NewRegistry(client bind.ContractBackend) *Registry {
 // Client returns the Ethereum client owned by the registry.
 func (r *Registry) Client() bind.ContractCaller { return r.client }
 
-// Register adds p to the registry.
-// It panics if a plugin with the same FlavourKey is already registered.
+// Register adds p to the registry, keyed by its FlavourName.
+// It panics if a plugin with the same FlavourName is already registered.
 func (r *Registry) Register(p Plugin) {
-	key := strings.TrimSpace(p.FlavourKey())
-	if key == "" {
-		panic("blockchain: plugin FlavourKey must not be empty")
+	name := strings.TrimSpace(p.FlavourName())
+	if name == "" {
+		panic("blockchain: plugin FlavourName must not be empty")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.plugins[key]; exists {
-		panic(fmt.Sprintf("blockchain: plugin %q already registered", key))
+	if _, exists := r.plugins[name]; exists {
+		panic(fmt.Sprintf("blockchain: plugin %q already registered", name))
 	}
-	r.plugins[key] = p
+	r.plugins[name] = p
 }
 
-// Lookup returns the plugin for a flavour key ("{network}:{address}") or a
-// contract address. When key contains ":", it is treated as a flavour key;
-// otherwise it is treated as a contract address.
+// Lookup returns the plugin for a flavour name or a contract address.
+// Exact flavour-name matches take precedence; otherwise key is treated as a
+// contract address (ambiguous if the same address is registered more than once).
 func (r *Registry) Lookup(key string) (Plugin, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -156,18 +148,13 @@ func (r *Registry) Lookup(key string) (Plugin, error) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if strings.Contains(key, ":") {
-		p, ok := r.plugins[key]
-		if !ok {
-			// allow case-insensitive key lookup
-			for k, v := range r.plugins {
-				if strings.EqualFold(k, key) {
-					return v, nil
-				}
-			}
-			return nil, fmt.Errorf("%w: %s", ErrPluginNotFound, key)
-		}
+	if p, ok := r.plugins[key]; ok {
 		return p, nil
+	}
+	for k, v := range r.plugins {
+		if strings.EqualFold(k, key) {
+			return v, nil
+		}
 	}
 
 	addr := strings.ToLower(key)
@@ -175,7 +162,7 @@ func (r *Registry) Lookup(key string) (Plugin, error) {
 	for _, p := range r.plugins {
 		if strings.ToLower(p.Address().Hex()) == addr {
 			if found != nil {
-				return nil, fmt.Errorf("%w: address %s is ambiguous across networks; use flavour key", ErrPluginNotFound, key)
+				return nil, fmt.Errorf("%w: address %s is registered by multiple plugins; use flavour name", ErrPluginNotFound, key)
 			}
 			found = p
 		}

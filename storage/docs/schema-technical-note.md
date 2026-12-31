@@ -45,7 +45,7 @@ erDiagram
     }
     GLINT_FLAVOURS {
         uuid id PK
-        varchar flavour_key UK
+        varchar flavour_name UK
         jsonb abi
         jsonb config_schema
         int schema_version
@@ -122,7 +122,8 @@ erDiagram
 Notes:
 
 - `contract_events` and `contract_entities` also reference `contracts (id, flavour_id)` as a composite key, so a row's flavour always matches its contract's flavour.
-- `flavour_abi_schemas.flavour` references `glint_flavours.flavour_key` rather than the UUID, matching the first segment of generated schema `$id` values.
+- A flavour is identified only by `flavour_name` (`Plugin.FlavourName()`, e.g. `"glintdough"`) and `id` (`FlavourID`, UUID). There is no separate per-contract "flavour key"; deployed contracts are identified by `ContractID` / `(evm_network, evm_contract_address)`.
+- `flavour_abi_schemas.flavour` references `glint_flavours.flavour_name`. It matches the first segment of generated schema `$id` values and is named `FlavourName` on `ABISchema`, `ABISchemaKey`, `blockchain.ABISchema`, and `abischema.Options`.
 - `tokens` is a standalone reference table with no foreign keys.
 
 ---
@@ -155,7 +156,7 @@ The root of the registry. One row per supported contract type.
 | Column | Purpose |
 |---|---|
 | `id` | UUID primary key (`gen_random_uuid()` default) |
-| `flavour_key` | Unique machine key (e.g. `glintdough`) |
+| `flavour_name` | Unique flavour name (e.g. `glintdough`) |
 | `display_name` | Unique human-readable name |
 | `description` | Free text (nullable) |
 | `abi` | Full contract ABI (JSONB array) |
@@ -196,10 +197,14 @@ Generated ABI JSON Schema documents, one row per ABI item. Composite PK `(flavou
 
 | Column | Purpose |
 |---|---|
-| `flavour` | Flavour key (`REFERENCES glint_flavours(flavour_key) ON DELETE CASCADE`) |
+| `flavour` | Flavour name (`REFERENCES glint_flavours(flavour_name) ON DELETE CASCADE`) |
 | `type` | `event`, `function` or `error` |
 | `name` | ABI event/method/error name |
 | `data` | Generated JSON Schema document (JSONB object) |
+| `call_kind` | `none` for event/error; `caller` (pure/view) or `transact` (nonpayable/payable) for functions |
+| `state_mutability` | `none` for event/error; `pure`, `view`, `nonpayable` or `payable` for functions |
+
+Check constraints keep the two metadata columns consistent with `type` and with each other. Existing function rows default to `('none', 'none')` until re-upserted from the plugin ABI.
 
 `Store.Flavour.UpdateABISchemas(ctx, []ABISchema)` validates the slice and upserts all rows atomically inside a transaction. `UpdateABISchemas` is upsert-only; existing rows not mentioned in the slice are left untouched. `Store.Flavour.GetABISchema` and `Store.Flavour.ListABISchemas` use read-through caching via `MemoryStore`.
 
@@ -338,7 +343,7 @@ Registry rows carry `schema_version`; instance rows record the version they were
 
 ```sql
 INSERT INTO blockchain.glint_flavours
-    (flavour_key, display_name, abi, config_schema)
+    (flavour_name, display_name, abi, config_schema)
 VALUES ('example_vault', 'Example Vault', '[]'::jsonb,
         '{"type":"object","required":["asset"],"properties":{"asset":{"type":"string"}}}');
 
@@ -346,11 +351,11 @@ INSERT INTO blockchain.flavour_event_types
     (flavour_id, event_type, category, topic0, data_schema)
 SELECT id, 'Deposited', 'funds', '0x<keccak256 of the signature>',
        '{"type":"object","required":["user","amount"]}'
-FROM blockchain.glint_flavours WHERE flavour_key = 'example_vault';
+FROM blockchain.glint_flavours WHERE flavour_name = 'example_vault';
 
 INSERT INTO blockchain.flavour_entity_types (flavour_id, entity_type, state_schema)
 SELECT id, 'position', '{"type":"object","required":["balance"]}'
-FROM blockchain.glint_flavours WHERE flavour_key = 'example_vault';
+FROM blockchain.glint_flavours WHERE flavour_name = 'example_vault';
 
 INSERT INTO blockchain.flavour_abi_schemas (flavour, type, name, data)
 VALUES ('example_vault', 'event', 'Deposited', '{"type":"object"}');

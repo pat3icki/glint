@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	bindings "github.com/pat3icki/glint/contract/out/bindings-go/glintdough"
+	"github.com/pat3icki/glint/pkg/abischema"
 	"github.com/pat3icki/glint/pkg/blockchain"
 )
 
@@ -140,15 +141,15 @@ func (p *GlintDoughPlugin) SetAddress(address common.Address) {
 	p.address = address
 }
 
-// ID implements blockchain.Plugin.
-func (p *GlintDoughPlugin) ID() uuid.UUID {
+// ContractID implements blockchain.Plugin.
+func (p *GlintDoughPlugin) ContractID() uuid.UUID {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.id
 }
 
-// SetID implements blockchain.Plugin.
-func (p *GlintDoughPlugin) SetID(id uuid.UUID) {
+// SetContractID implements blockchain.Plugin.
+func (p *GlintDoughPlugin) SetContractID(id uuid.UUID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.id = id
@@ -163,15 +164,7 @@ func mustReadPluginFile(name string) json.RawMessage {
 }
 
 // FlavourName implements blockchain.Plugin.
-func (p *GlintDoughPlugin) FlavourName() string { return flavourKey }
-
-// FlavourKey implements blockchain.Plugin. It is the instance key:
-// {network}:{contract address}.
-func (p *GlintDoughPlugin) FlavourKey() string {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return blockchain.FlavourKey(p.network, p.address)
-}
+func (p *GlintDoughPlugin) FlavourName() string { return flavourName }
 
 // Network implements blockchain.Plugin.
 func (p *GlintDoughPlugin) Network() string {
@@ -284,7 +277,14 @@ func cloneABISchemas(in []blockchain.ABISchema) []blockchain.ABISchema {
 	}
 	out := make([]blockchain.ABISchema, len(in))
 	for i, s := range in {
-		out[i] = blockchain.ABISchema{Flavour: s.Flavour, Type: s.Type, Name: s.Name, Data: cloneRaw(s.Data)}
+		out[i] = blockchain.ABISchema{
+			FlavourName:     s.FlavourName,
+			Type:            s.Type,
+			Name:            s.Name,
+			Data:            cloneRaw(s.Data),
+			CallKind:        s.CallKind,
+			StateMutability: s.StateMutability,
+		}
 	}
 	return out
 }
@@ -295,18 +295,32 @@ func mustGenerateABISchemas(a *abi.ABI, eventSchemas, functionSchemas map[string
 		panic(fmt.Sprintf("glintdough: generate error schemas: %v", err))
 	}
 	out := make([]blockchain.ABISchema, 0, len(eventSchemas)+len(functionSchemas)+len(errorSchemas))
-	appendSchemas := func(typ string, m map[string]json.RawMessage) {
+	appendSchemas := func(typ string, m map[string]json.RawMessage, meta func(string) (abischema.CallKind, abischema.StateMutability)) {
 		names := make([]string, 0, len(m))
 		for name := range m {
 			names = append(names, name)
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			out = append(out, blockchain.ABISchema{Flavour: flavourKey, Type: typ, Name: name, Data: cloneRaw(m[name])})
+			callKind, mutability := meta(name)
+			out = append(out, blockchain.ABISchema{
+				FlavourName:     flavourName,
+				Type:            typ,
+				Name:            name,
+				Data:            cloneRaw(m[name]),
+				CallKind:        callKind,
+				StateMutability: mutability,
+			})
 		}
 	}
-	appendSchemas("event", eventSchemas)
-	appendSchemas("function", functionSchemas)
-	appendSchemas("error", errorSchemas)
+	none := func(string) (abischema.CallKind, abischema.StateMutability) {
+		return abischema.CallKindNone, abischema.MutabilityNone
+	}
+	methodMeta := func(name string) (abischema.CallKind, abischema.StateMutability) {
+		return abischema.MethodMeta(a.Methods[name])
+	}
+	appendSchemas("event", eventSchemas, none)
+	appendSchemas("function", functionSchemas, methodMeta)
+	appendSchemas("error", errorSchemas, none)
 	return out
 }

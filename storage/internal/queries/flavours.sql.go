@@ -13,7 +13,7 @@ import (
 )
 
 const getFlavourByContractAddress = `-- name: GetFlavourByContractAddress :one
-SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+SELECT f.id, f.flavour_name, f.display_name, COALESCE(f.description, '') AS description,
        f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
 FROM blockchain.glint_flavours f
 JOIN blockchain.contracts c ON c.flavour_id = f.id
@@ -27,7 +27,7 @@ type GetFlavourByContractAddressParams struct {
 
 type GetFlavourByContractAddressRow struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   string
 	Abi           json.RawMessage
@@ -43,7 +43,7 @@ func (q *Queries) GetFlavourByContractAddress(ctx context.Context, arg GetFlavou
 	var i GetFlavourByContractAddressRow
 	err := row.Scan(
 		&i.ID,
-		&i.FlavourKey,
+		&i.FlavourName,
 		&i.DisplayName,
 		&i.Description,
 		&i.Abi,
@@ -57,7 +57,7 @@ func (q *Queries) GetFlavourByContractAddress(ctx context.Context, arg GetFlavou
 }
 
 const getFlavourByContractID = `-- name: GetFlavourByContractID :one
-SELECT f.id, f.flavour_key, f.display_name, COALESCE(f.description, '') AS description,
+SELECT f.id, f.flavour_name, f.display_name, COALESCE(f.description, '') AS description,
        f.abi, f.config_schema, f.schema_version, f.is_active, f.network, f.chain_id
 FROM blockchain.glint_flavours f
 JOIN blockchain.contracts c ON c.flavour_id = f.id
@@ -66,7 +66,7 @@ WHERE c.id = $1
 
 type GetFlavourByContractIDRow struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   string
 	Abi           json.RawMessage
@@ -82,7 +82,7 @@ func (q *Queries) GetFlavourByContractID(ctx context.Context, contractID string)
 	var i GetFlavourByContractIDRow
 	err := row.Scan(
 		&i.ID,
-		&i.FlavourKey,
+		&i.FlavourName,
 		&i.DisplayName,
 		&i.Description,
 		&i.Abi,
@@ -95,16 +95,16 @@ func (q *Queries) GetFlavourByContractID(ctx context.Context, contractID string)
 	return i, err
 }
 
-const getFlavourByKey = `-- name: GetFlavourByKey :one
-SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+const getFlavourByName = `-- name: GetFlavourByName :one
+SELECT id, flavour_name, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id
 FROM blockchain.glint_flavours
-WHERE flavour_key = $1
+WHERE flavour_name = $1
 `
 
-type GetFlavourByKeyRow struct {
+type GetFlavourByNameRow struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   string
 	Abi           json.RawMessage
@@ -115,12 +115,12 @@ type GetFlavourByKeyRow struct {
 	ChainID       int64
 }
 
-func (q *Queries) GetFlavourByKey(ctx context.Context, flavourKey string) (GetFlavourByKeyRow, error) {
-	row := q.db.QueryRow(ctx, getFlavourByKey, flavourKey)
-	var i GetFlavourByKeyRow
+func (q *Queries) GetFlavourByName(ctx context.Context, flavourName string) (GetFlavourByNameRow, error) {
+	row := q.db.QueryRow(ctx, getFlavourByName, flavourName)
+	var i GetFlavourByNameRow
 	err := row.Scan(
 		&i.ID,
-		&i.FlavourKey,
+		&i.FlavourName,
 		&i.DisplayName,
 		&i.Description,
 		&i.Abi,
@@ -134,15 +134,15 @@ func (q *Queries) GetFlavourByKey(ctx context.Context, flavourKey string) (GetFl
 }
 
 const listFlavours = `-- name: ListFlavours :many
-SELECT id, flavour_key, display_name, COALESCE(description, '') AS description,
+SELECT id, flavour_name, display_name, COALESCE(description, '') AS description,
        abi, config_schema, schema_version, is_active, network, chain_id
 FROM blockchain.glint_flavours
-ORDER BY flavour_key
+ORDER BY flavour_name
 `
 
 type ListFlavoursRow struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   string
 	Abi           json.RawMessage
@@ -164,7 +164,7 @@ func (q *Queries) ListFlavours(ctx context.Context) ([]ListFlavoursRow, error) {
 		var i ListFlavoursRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.FlavourKey,
+			&i.FlavourName,
 			&i.DisplayName,
 			&i.Description,
 			&i.Abi,
@@ -264,7 +264,7 @@ func (q *Queries) UpsertEventType(ctx context.Context, arg UpsertEventTypeParams
 
 const upsertFlavour = `-- name: UpsertFlavour :one
 INSERT INTO blockchain.glint_flavours
-    (id, flavour_key, display_name, description, abi, config_schema, schema_version, network, chain_id)
+    (id, flavour_name, display_name, description, abi, config_schema, schema_version, network, chain_id)
 VALUES (
     $1,
     $2,
@@ -276,7 +276,7 @@ VALUES (
     $8,
     $9
 )
-ON CONFLICT (flavour_key) DO UPDATE SET
+ON CONFLICT (flavour_name) DO UPDATE SET
     display_name   = EXCLUDED.display_name,
     description    = EXCLUDED.description,
     abi            = EXCLUDED.abi,
@@ -289,7 +289,7 @@ RETURNING id
 
 type UpsertFlavourParams struct {
 	ID            string
-	FlavourKey    string
+	FlavourName   string
 	DisplayName   string
 	Description   pgtype.Text
 	Abi           json.RawMessage
@@ -302,7 +302,7 @@ type UpsertFlavourParams struct {
 func (q *Queries) UpsertFlavour(ctx context.Context, arg UpsertFlavourParams) (string, error) {
 	row := q.db.QueryRow(ctx, upsertFlavour,
 		arg.ID,
-		arg.FlavourKey,
+		arg.FlavourName,
 		arg.DisplayName,
 		arg.Description,
 		arg.Abi,

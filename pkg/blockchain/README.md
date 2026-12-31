@@ -55,10 +55,9 @@ Every contract family implements `blockchain.Plugin`:
 
 ```go
 type Plugin interface {
-    FlavourName()   string          // family name stored in glint_flavours.flavour_key, e.g. "glintdough"
-    FlavourKey()    string          // instance key "{Network}:{Address}"
-    ID() uuid.UUID                  // contract row UUID
-    SetID(id uuid.UUID)             // call before ingest.New
+    FlavourName()          string    // unique name stored in glint_flavours.flavour_name, e.g. "glintdough"
+    ContractID() uuid.UUID            // contract row UUID
+    SetContractID(id uuid.UUID)       // call before ingest.New
     DisplayName()   string
     Description()   string
     SchemaVersion() int
@@ -99,17 +98,18 @@ p := glintdough.New()
 p.SetAddress(common.HexToAddress("0xabc..."))
 registry.Register(p)
 
-// Look up a plugin at runtime by flavour key ("{network}:{address}")
-// or by contract address (ambiguous if the address is registered on
-// multiple networks).
-key := blockchain.FlavourKey("mainnet", p.Address())
-p, err := registry.Lookup(key)
+// Look up a plugin at runtime by flavour name ("glintdough")
+// or by contract address (ambiguous if the address is registered by
+// multiple plugins).
+p, err := registry.Lookup(p.FlavourName())
 
 // Iterate all registered plugins (e.g. to seed the DB at startup).
 for _, p := range registry.All() { ... }
 ```
 
-`Register` panics on duplicate keys. There are no package-level registration
+A flavour has exactly two identities: `FlavourName` (unique string) and `FlavourID` (UUID of its `glint_flavours` row). Deployed contracts are identified by `ContractID` / `(network, address)`.
+
+`Register` panics on duplicate flavour names. There are no package-level registration
 globals — every operation goes through the `Registry` instance. The same
 Any `bind.ContractBackend` (for example `*ethclient.Client` or
 `simulated.NewBackend(...).Client()`) can be passed to `ingest.New`; no wrapper
@@ -130,11 +130,10 @@ validation. Wide integers must be decimal strings and addresses lowercase
 
 ```go
 // Positional params are validated against the ABI-generated array schema.
-key := blockchain.FlavourKey("mainnet", common.HexToAddress("0xabc..."))
-output, err := registry.Call(ctx, key, "balanceOf", []any{"0xdef...", "7"})
+output, err := registry.Call(ctx, "glintdough", "balanceOf", []any{"0xdef...", "7"})
 if err != nil { return err }
 
-p, err := registry.Lookup(key)
+p, err := registry.Lookup("glintdough")
 if err != nil { return err }
 values, err := p.ABI().Methods["balanceOf"].Outputs.Unpack(output)
 ```
@@ -275,7 +274,7 @@ eventID, err := s.Ingest.SaveEvent(ctx, decodedEvent, mutations)
 // Idempotent batch upsert + read-through cached reads for ABI schemas.
 err = s.Flavour.UpdateABISchemas(ctx, schemas)
 schema, err := s.Flavour.GetABISchema(ctx, storage.ABISchemaKey{
-    Flavour: "glintdough", Type: "event", Name: "VoucherMintedSingle",
+    FlavourName: "glintdough", Type: "event", Name: "VoucherMintedSingle",
 })
 
 // Cursor management used by ingest.
@@ -344,7 +343,7 @@ Poll-based indexer. Call `RunOnce` on a ticker; it fetches all new logs since
 the last cursor position and runs the full pipeline.
 
 ```go
-plugin.SetID(uuid.MustParse("22222222-2222-4222-8222-222222222222"))
+plugin.SetContractID(uuid.MustParse("22222222-2222-4222-8222-222222222222"))
 startBlock := int64(18_000_000) // leave StartBlock nil to resume from the store
 
 idx := ingest.New(ingest.Config{

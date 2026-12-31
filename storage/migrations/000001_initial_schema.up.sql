@@ -33,7 +33,7 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- ============================================================
 CREATE TABLE IF NOT EXISTS blockchain.glint_flavours (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    flavour_key    VARCHAR(50)  UNIQUE NOT NULL,
+    flavour_name   VARCHAR(50)  UNIQUE NOT NULL,
     display_name   VARCHAR(100) UNIQUE NOT NULL,
     description    TEXT,
     abi            JSONB NOT NULL DEFAULT '[]'::JSONB,
@@ -81,11 +81,11 @@ CREATE TABLE IF NOT EXISTS blockchain.flavour_entity_types (
 -- ============================================================
 -- FLAVOUR ABI SCHEMAS
 -- Generated JSON Schema documents from pkg/abischema, keyed by
--- flavour key, schema kind (event/function/error) and ABI name.
+-- flavour name, schema kind (event/function/error) and ABI name.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS blockchain.flavour_abi_schemas (
     flavour TEXT NOT NULL
-        REFERENCES blockchain.glint_flavours(flavour_key) ON DELETE CASCADE,
+        REFERENCES blockchain.glint_flavours(flavour_name) ON DELETE CASCADE,
     type    TEXT NOT NULL CHECK (type IN ('event', 'function', 'error')),
     name    TEXT NOT NULL,
     data    JSONB NOT NULL,

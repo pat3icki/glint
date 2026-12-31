@@ -15,9 +15,10 @@ import "encoding/json"
 
 // Options controls schema generation.
 type Options struct {
-	// Flavour is the plugin key used as the first segment of each schema $id,
-	// for example "glintdough". It is required.
-	Flavour string
+	// FlavourName is the plugin's FlavourName() used as the first segment of
+	// each schema $id, for example "glintdough". It matches
+	// blockchain.glint_flavours.flavour_name and is required.
+	FlavourName string
 
 	// SchemaVersion is the flavour's schema version. Zero means version 1.
 	// It is validated but does not change the generated $id values.

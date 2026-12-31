@@ -26,18 +26,19 @@ type abiSchemaGroup struct {
 }
 
 type abiSchemaRecord struct {
-	Key        string
-	GroupKey   string
-	FlavourKey string
-	Flavour    string
-	Type       string
-	Name       string
-	Data       json.RawMessage
+	Key             string
+	GroupKey        string
+	FlavourName     string
+	Type            string
+	Name            string
+	Data            json.RawMessage
+	CallKind        string
+	StateMutability string
 }
 
 type abiSchemaGroupRecord struct {
-	Key        string
-	FlavourKey string
+	Key         string
+	FlavourName string
 }
 
 // abiSchemaDBSchema describes the go-memdb tables and indexes backing
@@ -60,7 +61,7 @@ var abiSchemaDBSchema = &memdb.DBSchema{
 				flavourIndex: {
 					Name:    flavourIndex,
 					Unique:  false,
-					Indexer: &memdb.StringFieldIndex{Field: "FlavourKey"},
+					Indexer: &memdb.StringFieldIndex{Field: "FlavourName"},
 				},
 			},
 		},
@@ -75,7 +76,7 @@ var abiSchemaDBSchema = &memdb.DBSchema{
 				flavourIndex: {
 					Name:    flavourIndex,
 					Unique:  false,
-					Indexer: &memdb.StringFieldIndex{Field: "FlavourKey"},
+					Indexer: &memdb.StringFieldIndex{Field: "FlavourName"},
 				},
 			},
 		},
@@ -110,27 +111,24 @@ func (m *MemoryStore) memDB() *memdb.MemDB {
 }
 
 func schemaRecordKey(k ABISchemaKey) string {
-	return fmt.Sprintf("%d:%s%d:%s%s", len(k.Flavour), k.Flavour, len(k.Type), k.Type, k.Name)
+	return fmt.Sprintf("%d:%s%d:%s%s", len(k.FlavourName), k.FlavourName, len(k.Type), k.Type, k.Name)
 }
 
 func schemaGroupKey(flavour, typ string) string {
 	return fmt.Sprintf("%d:%s%d:%s", len(flavour), flavour, len(typ), typ)
 }
 
-func schemaFlavourKey(flavour string) string {
-	return fmt.Sprintf("%d:%s", len(flavour), flavour)
-}
-
 func newSchemaRecord(row ABISchema) *abiSchemaRecord {
-	key := ABISchemaKey{Flavour: row.Flavour, Type: row.Type, Name: row.Name}
+	key := ABISchemaKey{FlavourName: row.FlavourName, Type: row.Type, Name: row.Name}
 	return &abiSchemaRecord{
-		Key:        schemaRecordKey(key),
-		GroupKey:   schemaGroupKey(row.Flavour, row.Type),
-		FlavourKey: schemaFlavourKey(row.Flavour),
-		Flavour:    row.Flavour,
-		Type:       row.Type,
-		Name:       row.Name,
-		Data:       cloneRaw(row.Data),
+		Key:             schemaRecordKey(key),
+		GroupKey:        schemaGroupKey(row.FlavourName, row.Type),
+		FlavourName:     row.FlavourName,
+		Type:            row.Type,
+		Name:            row.Name,
+		Data:            cloneRaw(row.Data),
+		CallKind:        row.CallKind,
+		StateMutability: row.StateMutability,
 	}
 }
 
@@ -172,10 +170,12 @@ func (m *MemoryStore) GetABISchemas(flavour, typ string) ([]ABISchema, bool) {
 			continue
 		}
 		rows = append(rows, ABISchema{
-			Flavour: rec.Flavour,
-			Type:    rec.Type,
-			Name:    rec.Name,
-			Data:    cloneRaw(rec.Data),
+			FlavourName:     rec.FlavourName,
+			Type:            rec.Type,
+			Name:            rec.Name,
+			Data:            cloneRaw(rec.Data),
+			CallKind:        rec.CallKind,
+			StateMutability: rec.StateMutability,
 		})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
@@ -215,8 +215,8 @@ func (m *MemoryStore) ReplaceABISchemas(flavour, typ string, rows []ABISchema) {
 		}
 	}
 	if err := txn.Insert(abiSchemaGroupsTable, &abiSchemaGroupRecord{
-		Key:        groupKey,
-		FlavourKey: schemaFlavourKey(flavour),
+		Key:         groupKey,
+		FlavourName: flavour,
 	}); err != nil {
 		return
 	}
@@ -230,11 +230,10 @@ func (m *MemoryStore) InvalidateABISchemas(flavour, typ string) {
 	defer txn.Abort()
 
 	if typ == "" {
-		fKey := schemaFlavourKey(flavour)
-		if err := deleteByIndex(txn, abiSchemasTable, flavourIndex, fKey); err != nil {
+		if err := deleteByIndex(txn, abiSchemasTable, flavourIndex, flavour); err != nil {
 			return
 		}
-		if err := deleteByIndex(txn, abiSchemaGroupsTable, flavourIndex, fKey); err != nil {
+		if err := deleteByIndex(txn, abiSchemaGroupsTable, flavourIndex, flavour); err != nil {
 			return
 		}
 		txn.Commit()

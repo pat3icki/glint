@@ -5,6 +5,7 @@ package simulated_test
 import (
 	"context"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/pat3icki/glint/flavours/glintdough"
 	"github.com/pat3icki/glint/flavours/simulated"
-	"github.com/pat3icki/glint/pkg/blockchain"
 	"github.com/pat3icki/glint/pkg/blockchain/ingest"
 )
 
@@ -105,10 +105,11 @@ func TestSimulatedBackendWithDeployAndIndexer(t *testing.T) {
 		t.Fatalf("plugin address = %s, want %s", p.Address(), receipt.ContractAddress)
 	}
 
-	p.SetID(uuid.New())
+	p.SetContractID(uuid.New())
 	idx := ingest.New(ingest.Config{IndexerName: "main"}, p, client, nil)
 	s := idx.Status()
-	if s.Key != blockchain.FlavourKey(p.Network(), p.Address()) || s.ContractID != p.ID() || s.IndexerName != "main" {
-		t.Fatalf("indexer status identity = %+v", s)
+	wantKey := p.Network() + ":" + strings.ToLower(p.Address().Hex())
+	if s.Key != wantKey || s.ContractID != p.ContractID() || s.IndexerName != "main" {
+		t.Fatalf("indexer status identity = %+v, want key %q", s, wantKey)
 	}
 }

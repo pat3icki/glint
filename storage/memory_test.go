@@ -13,16 +13,16 @@ func TestMemoryStoreDefensiveCopies(t *testing.T) {
 	m := NewMemoryStore()
 
 	row := ABISchema{
-		Flavour: "flav",
-		Type:    "event",
-		Name:    "Foo",
-		Data:    json.RawMessage(`{"v":1}`),
+		FlavourName: "flav",
+		Type:        "event",
+		Name:        "Foo",
+		Data:        json.RawMessage(`{"v":1}`),
 	}
 	m.PutABISchemas([]ABISchema{row})
 
 	// Mutating the caller's slice must not alter the cached copy.
 	row.Data[5] = '9'
-	got, ok := m.GetABISchema(ABISchemaKey{Flavour: "flav", Type: "event", Name: "Foo"})
+	got, ok := m.GetABISchema(ABISchemaKey{FlavourName: "flav", Type: "event", Name: "Foo"})
 	if !ok {
 		t.Fatal("GetABISchema miss")
 	}
@@ -32,7 +32,7 @@ func TestMemoryStoreDefensiveCopies(t *testing.T) {
 
 	// Mutating the returned slice must not alter the cached copy.
 	got[5] = '8'
-	got2, ok := m.GetABISchema(ABISchemaKey{Flavour: "flav", Type: "event", Name: "Foo"})
+	got2, ok := m.GetABISchema(ABISchemaKey{FlavourName: "flav", Type: "event", Name: "Foo"})
 	if !ok {
 		t.Fatal("GetABISchema miss")
 	}
@@ -45,10 +45,10 @@ func TestMemoryStoreDefensiveCopies(t *testing.T) {
 func TestMemoryStorePutDoesNotMarkGroupComplete(t *testing.T) {
 	m := NewMemoryStore()
 	m.PutABISchemas([]ABISchema{{
-		Flavour: "flav",
-		Type:    "event",
-		Name:    "A",
-		Data:    json.RawMessage(`{"a":1}`),
+		FlavourName: "flav",
+		Type:        "event",
+		Name:        "A",
+		Data:        json.RawMessage(`{"a":1}`),
 	}})
 	if _, ok := m.GetABISchemas("flav", "event"); ok {
 		t.Fatal("GetABISchemas reported complete group after PutABISchemas")
@@ -58,14 +58,14 @@ func TestMemoryStorePutDoesNotMarkGroupComplete(t *testing.T) {
 func TestMemoryStoreReplaceAndList(t *testing.T) {
 	m := NewMemoryStore()
 	m.PutABISchemas([]ABISchema{
-		{Flavour: "flav", Type: "event", Name: "Old", Data: json.RawMessage(`{"old":true}`)},
-		{Flavour: "flav", Type: "function", Name: "Fn", Data: json.RawMessage(`{"fn":true}`)},
-		{Flavour: "other", Type: "event", Name: "Keep", Data: json.RawMessage(`{"keep":true}`)},
+		{FlavourName: "flav", Type: "event", Name: "Old", Data: json.RawMessage(`{"old":true}`)},
+		{FlavourName: "flav", Type: "function", Name: "Fn", Data: json.RawMessage(`{"fn":true}`), CallKind: "caller", StateMutability: "view"},
+		{FlavourName: "other", Type: "event", Name: "Keep", Data: json.RawMessage(`{"keep":true}`)},
 	})
 
 	m.ReplaceABISchemas("flav", "event", []ABISchema{
-		{Flavour: "flav", Type: "event", Name: "Zed", Data: json.RawMessage(`{"z":1}`)},
-		{Flavour: "flav", Type: "event", Name: "Alpha", Data: json.RawMessage(`{"a":1}`)},
+		{FlavourName: "flav", Type: "event", Name: "Zed", Data: json.RawMessage(`{"z":1}`)},
+		{FlavourName: "flav", Type: "event", Name: "Alpha", Data: json.RawMessage(`{"a":1}`)},
 	})
 
 	rows, ok := m.GetABISchemas("flav", "event")
@@ -75,13 +75,24 @@ func TestMemoryStoreReplaceAndList(t *testing.T) {
 	if len(rows) != 2 || rows[0].Name != "Alpha" || rows[1].Name != "Zed" {
 		t.Fatalf("rows = %+v, want Alpha then Zed", rows)
 	}
-	if _, ok := m.GetABISchema(ABISchemaKey{Flavour: "flav", Type: "event", Name: "Old"}); ok {
+	if _, ok := m.GetABISchema(ABISchemaKey{FlavourName: "flav", Type: "event", Name: "Old"}); ok {
 		t.Fatal("old row remained after Replace")
 	}
-	if _, ok := m.GetABISchema(ABISchemaKey{Flavour: "flav", Type: "function", Name: "Fn"}); !ok {
+	fnKey := ABISchemaKey{FlavourName: "flav", Type: "function", Name: "Fn"}
+	if _, ok := m.GetABISchema(fnKey); !ok {
 		t.Fatal("unrelated type was removed by Replace")
 	}
-	if _, ok := m.GetABISchema(ABISchemaKey{Flavour: "other", Type: "event", Name: "Keep"}); !ok {
+	txn := m.memDB().Txn(false)
+	raw, err := txn.First(abiSchemasTable, idIndex, schemaRecordKey(fnKey))
+	if err != nil || raw == nil {
+		t.Fatalf("cached function record missing: %v", err)
+	}
+	rec := raw.(*abiSchemaRecord)
+	if rec.CallKind != "caller" || rec.StateMutability != "view" {
+		t.Fatalf("unrelated type metadata lost by Replace: %+v", rec)
+	}
+	txn.Abort()
+	if _, ok := m.GetABISchema(ABISchemaKey{FlavourName: "other", Type: "event", Name: "Keep"}); !ok {
 		t.Fatal("unrelated flavour was removed by Replace")
 	}
 }
@@ -89,13 +100,13 @@ func TestMemoryStoreReplaceAndList(t *testing.T) {
 func TestMemoryStoreInvalidate(t *testing.T) {
 	m := NewMemoryStore()
 	m.ReplaceABISchemas("flav", "event", []ABISchema{
-		{Flavour: "flav", Type: "event", Name: "A", Data: json.RawMessage(`{}`)},
+		{FlavourName: "flav", Type: "event", Name: "A", Data: json.RawMessage(`{}`)},
 	})
 	m.ReplaceABISchemas("flav", "function", []ABISchema{
-		{Flavour: "flav", Type: "function", Name: "B", Data: json.RawMessage(`{}`)},
+		{FlavourName: "flav", Type: "function", Name: "B", Data: json.RawMessage(`{}`)},
 	})
 	m.ReplaceABISchemas("other", "event", []ABISchema{
-		{Flavour: "other", Type: "event", Name: "C", Data: json.RawMessage(`{}`)},
+		{FlavourName: "other", Type: "event", Name: "C", Data: json.RawMessage(`{}`)},
 	})
 
 	m.InvalidateABISchemas("flav", "event")
@@ -131,10 +142,10 @@ func TestMemoryStoreConcurrentAccess(t *testing.T) {
 			for i := 0; i < 200; i++ {
 				name := fmt.Sprintf("Event%d", i%5)
 				row := ABISchema{
-					Flavour: "flav",
-					Type:    "event",
-					Name:    name,
-					Data:    json.RawMessage(fmt.Sprintf(`{"g":%d,"i":%d}`, g, i)),
+					FlavourName: "flav",
+					Type:        "event",
+					Name:        name,
+					Data:        json.RawMessage(fmt.Sprintf(`{"g":%d,"i":%d}`, g, i)),
 				}
 				switch i % 4 {
 				case 0:
@@ -161,8 +172,8 @@ func TestMemoryStoreConcurrentAccess(t *testing.T) {
 
 	// A zero-value MemoryStore must also be usable.
 	var zero MemoryStore
-	zero.PutABISchemas([]ABISchema{{Flavour: "f", Type: "error", Name: "E", Data: json.RawMessage(`{}`)}})
-	if _, ok := zero.GetABISchema(ABISchemaKey{Flavour: "f", Type: "error", Name: "E"}); !ok {
+	zero.PutABISchemas([]ABISchema{{FlavourName: "f", Type: "error", Name: "E", Data: json.RawMessage(`{}`)}})
+	if _, ok := zero.GetABISchema(ABISchemaKey{FlavourName: "f", Type: "error", Name: "E"}); !ok {
 		t.Fatal("zero-value MemoryStore Get failed")
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 const getABISchema = `-- name: GetABISchema :one
-SELECT data
+SELECT data, call_kind, state_mutability
 FROM blockchain.flavour_abi_schemas
 WHERE flavour = $1 AND type = $2 AND name = $3
 `
@@ -22,15 +22,21 @@ type GetABISchemaParams struct {
 	Name    string
 }
 
-func (q *Queries) GetABISchema(ctx context.Context, arg GetABISchemaParams) (json.RawMessage, error) {
+type GetABISchemaRow struct {
+	Data            json.RawMessage
+	CallKind        string
+	StateMutability string
+}
+
+func (q *Queries) GetABISchema(ctx context.Context, arg GetABISchemaParams) (GetABISchemaRow, error) {
 	row := q.db.QueryRow(ctx, getABISchema, arg.Flavour, arg.Type, arg.Name)
-	var data json.RawMessage
-	err := row.Scan(&data)
-	return data, err
+	var i GetABISchemaRow
+	err := row.Scan(&i.Data, &i.CallKind, &i.StateMutability)
+	return i, err
 }
 
 const listABISchemas = `-- name: ListABISchemas :many
-SELECT flavour, type, name, data
+SELECT flavour, type, name, data, call_kind, state_mutability
 FROM blockchain.flavour_abi_schemas
 WHERE flavour = $1 AND type = $2
 ORDER BY name
@@ -55,6 +61,8 @@ func (q *Queries) ListABISchemas(ctx context.Context, arg ListABISchemasParams) 
 			&i.Type,
 			&i.Name,
 			&i.Data,
+			&i.CallKind,
+			&i.StateMutability,
 		); err != nil {
 			return nil, err
 		}
@@ -67,7 +75,7 @@ func (q *Queries) ListABISchemas(ctx context.Context, arg ListABISchemasParams) 
 }
 
 const listABISchemasByFlavour = `-- name: ListABISchemasByFlavour :many
-SELECT flavour, type, name, data
+SELECT flavour, type, name, data, call_kind, state_mutability
 FROM blockchain.flavour_abi_schemas
 WHERE flavour = $1
 ORDER BY type, name
@@ -87,6 +95,8 @@ func (q *Queries) ListABISchemasByFlavour(ctx context.Context, flavour string) (
 			&i.Type,
 			&i.Name,
 			&i.Data,
+			&i.CallKind,
+			&i.StateMutability,
 		); err != nil {
 			return nil, err
 		}
@@ -99,17 +109,21 @@ func (q *Queries) ListABISchemasByFlavour(ctx context.Context, flavour string) (
 }
 
 const upsertABISchema = `-- name: UpsertABISchema :exec
-INSERT INTO blockchain.flavour_abi_schemas (flavour, type, name, data)
-VALUES ($1, $2, $3, $4)
+INSERT INTO blockchain.flavour_abi_schemas (flavour, type, name, data, call_kind, state_mutability)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (flavour, type, name) DO UPDATE SET
-    data = EXCLUDED.data
+    data = EXCLUDED.data,
+    call_kind = EXCLUDED.call_kind,
+    state_mutability = EXCLUDED.state_mutability
 `
 
 type UpsertABISchemaParams struct {
-	Flavour string
-	Type    string
-	Name    string
-	Data    json.RawMessage
+	Flavour         string
+	Type            string
+	Name            string
+	Data            json.RawMessage
+	CallKind        string
+	StateMutability string
 }
 
 func (q *Queries) UpsertABISchema(ctx context.Context, arg UpsertABISchemaParams) error {
@@ -118,6 +132,8 @@ func (q *Queries) UpsertABISchema(ctx context.Context, arg UpsertABISchemaParams
 		arg.Type,
 		arg.Name,
 		arg.Data,
+		arg.CallKind,
+		arg.StateMutability,
 	)
 	return err
 }

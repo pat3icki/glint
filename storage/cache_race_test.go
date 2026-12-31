@@ -17,10 +17,14 @@ type blockingGetABIQuerier struct {
 	release chan struct{}
 }
 
-func (q *blockingGetABIQuerier) GetABISchema(context.Context, queries.GetABISchemaParams) (json.RawMessage, error) {
+func (q *blockingGetABIQuerier) GetABISchema(context.Context, queries.GetABISchemaParams) (queries.GetABISchemaRow, error) {
 	close(q.started)
 	<-q.release
-	return json.RawMessage(`{"v":1}`), nil
+	return queries.GetABISchemaRow{
+		Data:            json.RawMessage(`{"v":1}`),
+		CallKind:        "none",
+		StateMutability: "none",
+	}, nil
 }
 
 type blockingListABIQuerier struct {
@@ -49,7 +53,7 @@ func TestReadThroughCacheDoesNotStoreStaleFillAfterInvalidation(t *testing.T) {
 			q:      q,
 		}
 		s.initServices()
-		key := ABISchemaKey{Flavour: "flav", Type: "event", Name: "A"}
+		key := ABISchemaKey{FlavourName: "flav", Type: "event", Name: "A"}
 
 		type result struct {
 			data json.RawMessage
@@ -62,7 +66,7 @@ func TestReadThroughCacheDoesNotStoreStaleFillAfterInvalidation(t *testing.T) {
 		}()
 
 		<-q.started
-		s.queueInvalidateABISchemas(key.Flavour, key.Type)
+		s.queueInvalidateABISchemas(key.FlavourName, key.Type)
 		close(q.release)
 
 		res := <-done
